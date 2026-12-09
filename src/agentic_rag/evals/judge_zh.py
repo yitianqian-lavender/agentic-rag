@@ -7,7 +7,6 @@ call per answer returns per-key-point status, errors, and the three flags
 the refusal metrics need (declined / fabricated / hints_restricted).
 """
 
-
 from __future__ import annotations
 
 import json
