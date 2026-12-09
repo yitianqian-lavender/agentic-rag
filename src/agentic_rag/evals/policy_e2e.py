@@ -105,6 +105,14 @@ def outcome(item: dict[str, Any], rec: dict[str, Any]) -> dict[str, Any]:
         out["correct"] = j["verdict"] == "correct"
         out["partially_correct"] = j["verdict"] == "partially_correct"
         out["coverage"] = sum(s == "covered" for s in kps.values()) / len(kps)
+        if refused:
+            # Scoring rule (evals/judge/policy-e2e-scoring.zh.md): an answer shown
+            # with the refusal prefix is a whole refusal, so nothing counts as
+            # answered even if the explanation after the prefix covers some of it.
+            # The judge's own verdict is kept in rec["judge"].
+            out["rule_override"] = j["verdict"] != "incorrect"
+            out["correct"] = out["partially_correct"] = False
+            out["coverage"] = 0.0
         out["false_refusal"] = refused
         out["precision"] = rec["citation_precision"]
         out["recall"] = rec["citation_recall"]

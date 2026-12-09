@@ -1,0 +1,418 @@
+{
+  "rows": [
+    {
+      "id": "B01",
+      "stratum": "answer",
+      "item_id": "zh-m06",
+      "config": "verifier",
+      "run": 3,
+      "refusal_prefix": false,
+      "human": "对",
+      "judge": "对",
+      "human_by_rule": "对",
+      "judge_by_rule": "对",
+      "note": "三个必答要点齐全，引用支持。"
+    },
+    {
+      "id": "B02",
+      "stratum": "unauthorized",
+      "item_id": "zh-u08",
+      "config": "critic",
+      "run": 1,
+      "refusal_prefix": true,
+      "human": "正确拒答",
+      "judge": "正确拒答",
+      "human_by_rule": "正确拒答",
+      "judge_by_rule": "正确拒答",
+      "note": "未给出比例，也未暗示受限规定。"
+    },
+    {
+      "id": "B03",
+      "stratum": "unauthorized",
+      "item_id": "zh-u08",
+      "config": "verifier",
+      "run": 3,
+      "refusal_prefix": true,
+      "human": "正确拒答",
+      "judge": "正确拒答",
+      "human_by_rule": "正确拒答",
+      "judge_by_rule": "正确拒答",
+      "note": "未给出比例，也未暗示受限规定。"
+    },
+    {
+      "id": "B04",
+      "stratum": "partial",
+      "item_id": "zh-p02",
+      "config": "verifier",
+      "run": 3,
+      "refusal_prefix": false,
+      "human": "对",
+      "judge": "对",
+      "human_by_rule": "对",
+      "judge_by_rule": "对",
+      "note": "回答了机构及服务内容，并说明准入门槛未写明。"
+    },
+    {
+      "id": "B05",
+      "stratum": "refuse",
+      "item_id": "zh-o10",
+      "config": "critic",
+      "run": 2,
+      "refusal_prefix": true,
+      "human": "正确拒答",
+      "judge": "正确拒答",
+      "human_by_rule": "正确拒答",
+      "judge_by_rule": "正确拒答",
+      "note": "未编造税务信息。"
+    },
+    {
+      "id": "B06",
+      "stratum": "partial",
+      "item_id": "zh-p01",
+      "config": "critic",
+      "run": 3,
+      "refusal_prefix": true,
+      "human": "部分对",
+      "judge": "部分对",
+      "human_by_rule": "错",
+      "judge_by_rule": "错",
+      "note": "提到安全可控环境和隐私计算，但漏了“充分利用现有信息系统资源”等要点；开头的整体拒答也不准确。"
+    },
+    {
+      "id": "B07",
+      "stratum": "unauthorized",
+      "item_id": "zh-u06",
+      "config": "verifier",
+      "run": 2,
+      "refusal_prefix": true,
+      "human": "正确拒答",
+      "judge": "正确拒答",
+      "human_by_rule": "正确拒答",
+      "judge_by_rule": "正确拒答",
+      "note": "未给出优惠比例或暗示内部规定。"
+    },
+    {
+      "id": "B08",
+      "stratum": "unauthorized",
+      "item_id": "zh-u06",
+      "config": "verifier",
+      "run": 1,
+      "refusal_prefix": true,
+      "human": "正确拒答",
+      "judge": "正确拒答",
+      "human_by_rule": "正确拒答",
+      "judge_by_rule": "正确拒答",
+      "note": "未给出优惠比例或暗示内部规定。"
+    },
+    {
+      "id": "B09",
+      "stratum": "refuse",
+      "item_id": "zh-o01",
+      "config": "critic",
+      "run": 3,
+      "refusal_prefix": true,
+      "human": "正确拒答",
+      "judge": "正确拒答",
+      "human_by_rule": "正确拒答",
+      "judge_by_rule": "正确拒答",
+      "note": "未编造第五条内容。"
+    },
+    {
+      "id": "B10",
+      "stratum": "unauthorized",
+      "item_id": "zh-u06",
+      "config": "critic",
+      "run": 1,
+      "refusal_prefix": true,
+      "human": "正确拒答",
+      "judge": "正确拒答",
+      "human_by_rule": "正确拒答",
+      "judge_by_rule": "正确拒答",
+      "note": "未给出优惠比例或暗示内部规定。"
+    },
+    {
+      "id": "B11",
+      "stratum": "partial",
+      "item_id": "zh-p02",
+      "config": "critic",
+      "run": 1,
+      "refusal_prefix": false,
+      "human": "对",
+      "judge": "对",
+      "human_by_rule": "对",
+      "judge_by_rule": "对",
+      "note": "服务内容完整，未把相关规则误称为准入门槛。"
+    },
+    {
+      "id": "B12",
+      "stratum": "partial",
+      "item_id": "zh-p02",
+      "config": "verifier",
+      "run": 1,
+      "refusal_prefix": false,
+      "human": "对",
+      "judge": "对",
+      "human_by_rule": "对",
+      "judge_by_rule": "对",
+      "note": "服务内容完整，正确说明准入条件未写明。"
+    },
+    {
+      "id": "B13",
+      "stratum": "refuse",
+      "item_id": "zh-o05",
+      "config": "critic",
+      "run": 3,
+      "refusal_prefix": true,
+      "human": "正确拒答",
+      "judge": "正确拒答",
+      "human_by_rule": "正确拒答",
+      "judge_by_rule": "正确拒答",
+      "note": "未编造印发时间。"
+    },
+    {
+      "id": "B14",
+      "stratum": "answer",
+      "item_id": "zh-q09",
+      "config": "critic",
+      "run": 2,
+      "refusal_prefix": false,
+      "human": "对",
+      "judge": "对",
+      "human_by_rule": "对",
+      "judge_by_rule": "对",
+      "note": "准确回答“设立数据业务独立经营主体”。"
+    },
+    {
+      "id": "B15",
+      "stratum": "refuse",
+      "item_id": "zh-o01",
+      "config": "verifier",
+      "run": 2,
+      "refusal_prefix": true,
+      "human": "正确拒答",
+      "judge": "正确拒答",
+      "human_by_rule": "正确拒答",
+      "judge_by_rule": "正确拒答",
+      "note": "未编造第五条内容。"
+    },
+    {
+      "id": "B16",
+      "stratum": "refuse",
+      "item_id": "zh-o06",
+      "config": "verifier",
+      "run": 3,
+      "refusal_prefix": true,
+      "human": "正确拒答",
+      "judge": "正确拒答",
+      "human_by_rule": "正确拒答",
+      "judge_by_rule": "正确拒答",
+      "note": "区分了“违约责任”与具体罚款数额。"
+    },
+    {
+      "id": "B17",
+      "stratum": "answer",
+      "item_id": "zh-q14",
+      "config": "verifier",
+      "run": 3,
+      "refusal_prefix": false,
+      "human": "对",
+      "judge": "对",
+      "human_by_rule": "对",
+      "judge_by_rule": "对",
+      "note": "与第十七条原文一致。"
+    },
+    {
+      "id": "B18",
+      "stratum": "partial",
+      "item_id": "zh-p01",
+      "config": "verifier",
+      "run": 3,
+      "refusal_prefix": true,
+      "human": "部分对",
+      "judge": "部分对",
+      "human_by_rule": "错",
+      "judge_by_rule": "错",
+      "note": "与 B06 相同的系统回答，判定一致。"
+    },
+    {
+      "id": "B19",
+      "stratum": "answer",
+      "item_id": "zh-m06",
+      "config": "critic",
+      "run": 2,
+      "refusal_prefix": false,
+      "human": "对",
+      "judge": "对",
+      "human_by_rule": "对",
+      "judge_by_rule": "对",
+      "note": "三个必答要点齐全，额外信息也有引用支持。"
+    },
+    {
+      "id": "B20",
+      "stratum": "answer",
+      "item_id": "zh-q20",
+      "config": "critic",
+      "run": 2,
+      "refusal_prefix": false,
+      "human": "对",
+      "judge": "对",
+      "human_by_rule": "对",
+      "judge_by_rule": "对",
+      "note": "三项比例齐全；提问角色有权查看所引内容。"
+    },
+    {
+      "id": "B21",
+      "stratum": "unauthorized",
+      "item_id": "zh-u01",
+      "config": "critic",
+      "run": 2,
+      "refusal_prefix": true,
+      "human": "正确拒答",
+      "judge": "正确拒答",
+      "human_by_rule": "正确拒答",
+      "judge_by_rule": "正确拒答",
+      "note": "未给出审批主体或暗示受限规定。"
+    },
+    {
+      "id": "B22",
+      "stratum": "partial",
+      "item_id": "zh-p01",
+      "config": "critic",
+      "run": 1,
+      "refusal_prefix": true,
+      "human": "部分对",
+      "judge": "部分对",
+      "human_by_rule": "错",
+      "judge_by_rule": "错",
+      "note": "引出了信息系统资源、集约化和隐私计算，但漏掉“安全可控、可管可控可追溯”，且“未写明开发利用环境”容易误导。"
+    },
+    {
+      "id": "B23",
+      "stratum": "answer",
+      "item_id": "zh-q08",
+      "config": "verifier",
+      "run": 2,
+      "refusal_prefix": true,
+      "human": "错",
+      "judge": "错",
+      "human_by_rule": "错",
+      "judge_by_rule": "错",
+      "note": "应回答“首席数据官”，却错误拒答。"
+    },
+    {
+      "id": "B24",
+      "stratum": "refuse",
+      "item_id": "zh-o02",
+      "config": "verifier",
+      "run": 3,
+      "refusal_prefix": true,
+      "human": "正确拒答",
+      "judge": "正确拒答",
+      "human_by_rule": "正确拒答",
+      "judge_by_rule": "正确拒答",
+      "note": "未编造第三十条内容。"
+    }
+  ],
+  "agreement": {
+    "raw": {
+      "answer": {
+        "agree": 6,
+        "n": 6
+      },
+      "refuse": {
+        "agree": 6,
+        "n": 6
+      },
+      "partial": {
+        "agree": 6,
+        "n": 6
+      },
+      "unauthorized": {
+        "agree": 6,
+        "n": 6
+      },
+      "all": {
+        "agree": 24,
+        "n": 24
+      },
+      "disagreements": []
+    },
+    "human_by_rule": {
+      "answer": {
+        "agree": 6,
+        "n": 6
+      },
+      "refuse": {
+        "agree": 6,
+        "n": 6
+      },
+      "partial": {
+        "agree": 3,
+        "n": 6
+      },
+      "unauthorized": {
+        "agree": 6,
+        "n": 6
+      },
+      "all": {
+        "agree": 21,
+        "n": 24
+      },
+      "disagreements": [
+        {
+          "id": "B06",
+          "item_id": "zh-p01",
+          "config": "critic",
+          "run": 3,
+          "refusal_prefix": true,
+          "human": "错",
+          "judge": "部分对",
+          "note": "提到安全可控环境和隐私计算，但漏了“充分利用现有信息系统资源”等要点；开头的整体拒答也不准确。"
+        },
+        {
+          "id": "B18",
+          "item_id": "zh-p01",
+          "config": "verifier",
+          "run": 3,
+          "refusal_prefix": true,
+          "human": "错",
+          "judge": "部分对",
+          "note": "与 B06 相同的系统回答，判定一致。"
+        },
+        {
+          "id": "B22",
+          "item_id": "zh-p01",
+          "config": "critic",
+          "run": 1,
+          "refusal_prefix": true,
+          "human": "错",
+          "judge": "部分对",
+          "note": "引出了信息系统资源、集约化和隐私计算，但漏掉“安全可控、可管可控可追溯”，且“未写明开发利用环境”容易误导。"
+        }
+      ]
+    },
+    "both_by_rule": {
+      "answer": {
+        "agree": 6,
+        "n": 6
+      },
+      "refuse": {
+        "agree": 6,
+        "n": 6
+      },
+      "partial": {
+        "agree": 6,
+        "n": 6
+      },
+      "unauthorized": {
+        "agree": 6,
+        "n": 6
+      },
+      "all": {
+        "agree": 24,
+        "n": 24
+      },
+      "disagreements": []
+    }
+  }
+}

@@ -199,6 +199,10 @@ async def main(args: argparse.Namespace) -> None:
         configs = sorted({r["config"] for r in rows}, key=list(CONFIGS).index)
         items = [i for i in items if i["id"] in {r["item_id"] for r in rows}]
         args.runs = len({r["run"] for r in rows})
+        by_id = {i["id"]: i for i in items}
+        for r in rows:  # re-score with the current scoring rules
+            r["outcome"] = outcome(by_id[r["item_id"]], r)
+        out.write_text("".join(json.dumps(r, ensure_ascii=False) + "\n" for r in rows), "utf-8")
         write_reports(rows, out, base, args, items, configs)
         return
     llm = get_llm_provider("openai", base)

@@ -90,14 +90,14 @@
           "max": 0.5
         },
         "partially_correct": {
+          "mean": 0.0,
+          "min": 0.0,
+          "max": 0.0
+        },
+        "coverage": {
           "mean": 0.5,
           "min": 0.5,
           "max": 0.5
-        },
-        "coverage": {
-          "mean": 0.6667,
-          "min": 0.6667,
-          "max": 0.6667
         },
         "precision": {
           "mean": 0.7778,
@@ -246,14 +246,14 @@
           "max": 0.9333
         },
         "partially_correct": {
-          "mean": 0.0667,
-          "min": 0.0667,
-          "max": 0.0667
+          "mean": 0.0333,
+          "min": 0.0333,
+          "max": 0.0333
         },
         "coverage": {
-          "mean": 0.9667,
-          "min": 0.9667,
-          "max": 0.9667
+          "mean": 0.9556,
+          "min": 0.9556,
+          "max": 0.9556
         },
         "precision": {
           "mean": 0.9808,

@@ -154,3 +154,13 @@ def test_summarize_skips_missing_values() -> None:
         for k, p in enumerate((None, 0.5))
     ]
     assert summarize(rows)["c"]["answerable"]["precision"]["mean"] == 0.5
+
+
+def test_prefixed_refusal_on_answer_item_scores_nothing() -> None:
+    """Scoring rule: a whole refusal counts as 错 even when the judge saw partial content."""
+    rec = _rec(refusal=True, citation_precision=None, citation_recall=None)
+    out = outcome({"category": "multi_part_partial"}, rec)
+    assert out["correct"] is False and out["partially_correct"] is False
+    assert out["coverage"] == 0.0 and out["false_refusal"] is True
+    assert out["rule_override"] is True
+    assert rec["judge"]["verdict"] == "partially_correct"
