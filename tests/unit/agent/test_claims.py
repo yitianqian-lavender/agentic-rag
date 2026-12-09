@@ -166,6 +166,46 @@ def test_wrong_clause_label_is_flagged() -> None:
     assert rule_findings(right, [TERM], [TERM], labelled_docs=set()) == []
 
 
+INDUSTRY_93 = chunk(
+    "i93",
+    "（三）鼓励有条件的企业设立首席数据官。",
+    short="数据产业指导意见",
+    clause="九（三）",
+    doc="zh-data-industry",
+)
+INDUSTRY_9 = chunk(
+    "i9", "九、保障措施", short="数据产业指导意见", clause="九", doc="zh-data-industry"
+)
+
+
+def test_section_item_label_is_read_whole() -> None:
+    """Found by the end-to-end eval: "第九部分第（三）条" was cut at "第九部分"."""
+    right = _span(
+        "根据《数据产业指导意见》第九部分第（三）条，鼓励有条件的企业设立首席数据官[1]。", (1,)
+    )
+    assert rule_findings(right, [INDUSTRY_93], [INDUSTRY_93], labelled_docs=set()) == []
+    wrong = _span(
+        "根据《数据产业指导意见》第八部分第（三）条，鼓励有条件的企业设立首席数据官[1]。", (1,)
+    )
+    findings = rule_findings(wrong, [INDUSTRY_93], [INDUSTRY_93], labelled_docs=set())
+    assert [f.error_type for f in findings] == ["wrong_clause"]
+    assert "第八部分第（三）条" in findings[0].detail
+    other_item = _span(
+        "《数据产业指导意见》第九部分第（二）条鼓励有条件的企业设立首席数据官[1]。", (1,)
+    )
+    findings = rule_findings(other_item, [INDUSTRY_93], [INDUSTRY_93], labelled_docs=set())
+    assert [f.error_type for f in findings] == ["wrong_clause"]
+
+
+def test_bare_section_label_still_matches_section_lead_in() -> None:
+    claim = _span("《数据产业指导意见》第九部分，列出了保障措施[1]。", (1,))
+    assert rule_findings(claim, [INDUSTRY_9], [INDUSTRY_9], labelled_docs=set()) == []
+    # Bare section label while the marker points at an item of that section.
+    claim = _span("《数据产业指导意见》第九部分鼓励有条件的企业设立首席数据官[1]。", (1,))
+    findings = rule_findings(claim, [INDUSTRY_93], [INDUSTRY_93], labelled_docs=set())
+    assert [f.error_type for f in findings] == ["wrong_clause"]
+
+
 def test_marker_pointing_nowhere_is_uncited() -> None:
     findings = rule_findings(_span("期限5年[9]。", (9,)), [], [TERM], labelled_docs=set())
     assert [f.error_type for f in findings] == ["uncited"]

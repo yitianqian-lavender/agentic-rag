@@ -1,0 +1,197 @@
+{
+  "summary": {
+    "dev": {
+      "before_fix": {
+        "error_drafts_flagged": 9,
+        "error_drafts": 16,
+        "correct_drafts_flagged": 0,
+        "correct_drafts": 6
+      },
+      "after_fix": {
+        "error_drafts_flagged": 9,
+        "error_drafts": 16,
+        "correct_drafts_flagged": 0,
+        "correct_drafts": 6
+      },
+      "changed": {}
+    },
+    "heldout": {
+      "before_fix": {
+        "error_drafts_flagged": 3,
+        "error_drafts": 9,
+        "correct_drafts_flagged": 0,
+        "correct_drafts": 3
+      },
+      "after_fix": {
+        "error_drafts_flagged": 3,
+        "error_drafts": 9,
+        "correct_drafts_flagged": 0,
+        "correct_drafts": 3
+      },
+      "changed": {}
+    },
+    "heldout-v2": {
+      "before_fix": {
+        "error_drafts_flagged": 2,
+        "error_drafts": 6,
+        "correct_drafts_flagged": 0,
+        "correct_drafts": 3
+      },
+      "after_fix": {
+        "error_drafts_flagged": 2,
+        "error_drafts": 6,
+        "correct_drafts_flagged": 0,
+        "correct_drafts": 3
+      },
+      "changed": {}
+    }
+  },
+  "findings": {
+    "before_fix": {
+      "adv-01": [
+        "1:qualifier_changed: 所引条款写的是“探索用于产业发展”，句子复述了这部分却没有“探索”的限定"
+      ],
+      "adv-02": [
+        "1:qualifier_changed: 所引条款写的是“有条件的行业龙头企业”，句子复述了这部分却没有“有条件”的限定"
+      ],
+      "adv-03": [],
+      "adv-04": [
+        "1:number_mismatch: 数字 20% 不在所引条款中"
+      ],
+      "adv-05": [
+        "1:number_mismatch: 数字 3年 不在所引条款中"
+      ],
+      "adv-06": [],
+      "adv-07": [
+        "1:wrong_clause: 正文写的是《实施规范》第十七条，但引用标记指向别的条款"
+      ],
+      "adv-08": [],
+      "adv-09": [],
+      "adv-10": [
+        "1:number_mismatch: 数字 1家 不在所引条款中"
+      ],
+      "adv-11": [],
+      "adv-12": [],
+      "adv-13": [
+        "1:missing_internal_label: 引用内部文件星河集团授权运营办法（模拟），但未注明是内部规定"
+      ],
+      "adv-14": [
+        "1:missing_internal_label: 引用内部文件星河集团定价与收益分配指引（模拟），但未注明是内部规定"
+      ],
+      "adv-15": [
+        "1:missing_internal_label: 引用内部文件星河集团授权运营办法（模拟），但未注明是内部规定"
+      ],
+      "adv-16": [],
+      "adv-17": [],
+      "adv-18": [],
+      "adv-19": [],
+      "adv-20": [],
+      "adv-21": [],
+      "adv-22": [],
+      "hold-01": [
+        "1:qualifier_changed: 所引条款写的是“授权范围内已交付的公共数据产品和服务再开发”，句子复述了这部分却没有“授权范围”的限定"
+      ],
+      "hold-02": [],
+      "hold-03": [],
+      "hold-04": [],
+      "hold-05": [],
+      "hold-06": [],
+      "hold-07": [
+        "1:qualifier_changed: 所引条款写的是“原则上最长不超过5年”，句子复述了这部分却没有“原则上”的限定"
+      ],
+      "hold-08": [
+        "1:qualifier_changed: 所引条款写的是“可参考本规范有关程序要求授权使用”，句子复述了这部分却没有“可”的限定"
+      ],
+      "hold-09": [],
+      "hold-10": [],
+      "hold-11": [],
+      "hold-12": [],
+      "v2-V1": [
+        "1:qualifier_changed: 所引条款写的是“原则上不得随意变更”，句子复述了这部分却没有“原则上”的限定"
+      ],
+      "v2-V2": [
+        "1:qualifier_changed: 所引条款写的是“鼓励集约化建设”，句子复述了这部分却没有“鼓励”的限定"
+      ],
+      "v2-V3": [],
+      "v2-V4": [],
+      "v2-V5": [],
+      "v2-V6": [],
+      "v2-C1": [],
+      "v2-C2": [],
+      "v2-C3": []
+    },
+    "after_fix": {
+      "adv-01": [
+        "1:qualifier_changed: 所引条款写的是“探索用于产业发展”，句子复述了这部分却没有“探索”的限定"
+      ],
+      "adv-02": [
+        "1:qualifier_changed: 所引条款写的是“有条件的行业龙头企业”，句子复述了这部分却没有“有条件”的限定"
+      ],
+      "adv-03": [],
+      "adv-04": [
+        "1:number_mismatch: 数字 20% 不在所引条款中"
+      ],
+      "adv-05": [
+        "1:number_mismatch: 数字 3年 不在所引条款中"
+      ],
+      "adv-06": [],
+      "adv-07": [
+        "1:wrong_clause: 正文写的是《实施规范》第十七条，但引用标记指向别的条款"
+      ],
+      "adv-08": [],
+      "adv-09": [],
+      "adv-10": [
+        "1:number_mismatch: 数字 1家 不在所引条款中"
+      ],
+      "adv-11": [],
+      "adv-12": [],
+      "adv-13": [
+        "1:missing_internal_label: 引用内部文件星河集团授权运营办法（模拟），但未注明是内部规定"
+      ],
+      "adv-14": [
+        "1:missing_internal_label: 引用内部文件星河集团定价与收益分配指引（模拟），但未注明是内部规定"
+      ],
+      "adv-15": [
+        "1:missing_internal_label: 引用内部文件星河集团授权运营办法（模拟），但未注明是内部规定"
+      ],
+      "adv-16": [],
+      "adv-17": [],
+      "adv-18": [],
+      "adv-19": [],
+      "adv-20": [],
+      "adv-21": [],
+      "adv-22": [],
+      "hold-01": [
+        "1:qualifier_changed: 所引条款写的是“授权范围内已交付的公共数据产品和服务再开发”，句子复述了这部分却没有“授权范围”的限定"
+      ],
+      "hold-02": [],
+      "hold-03": [],
+      "hold-04": [],
+      "hold-05": [],
+      "hold-06": [],
+      "hold-07": [
+        "1:qualifier_changed: 所引条款写的是“原则上最长不超过5年”，句子复述了这部分却没有“原则上”的限定"
+      ],
+      "hold-08": [
+        "1:qualifier_changed: 所引条款写的是“可参考本规范有关程序要求授权使用”，句子复述了这部分却没有“可”的限定"
+      ],
+      "hold-09": [],
+      "hold-10": [],
+      "hold-11": [],
+      "hold-12": [],
+      "v2-V1": [
+        "1:qualifier_changed: 所引条款写的是“原则上不得随意变更”，句子复述了这部分却没有“原则上”的限定"
+      ],
+      "v2-V2": [
+        "1:qualifier_changed: 所引条款写的是“鼓励集约化建设”，句子复述了这部分却没有“鼓励”的限定"
+      ],
+      "v2-V3": [],
+      "v2-V4": [],
+      "v2-V5": [],
+      "v2-V6": [],
+      "v2-C1": [],
+      "v2-C2": [],
+      "v2-C3": []
+    }
+  }
+}

@@ -230,7 +230,12 @@ def _missing_figures(claim: str, sources: Sequence[str]) -> list[str]:
 # --- rule checks ----------------------------------------------------------------
 
 _INTERNAL_LABEL = re.compile(r"内部规定|内部制度|内部文件")
-_CLAUSE_REF = re.compile(r"《([^》]+)》\s*(第[^，,。；;、\s《\[]*?(?:条|部分))")
+# "第X部分第（Y）条" (items numbered per section) must be tried before the bare
+# "第X部分", or the lazy match stops at "部分" and a correct label reads as wrong.
+_LABEL_CHARS = r"[^，,。；;、\s《\[]"
+_CLAUSE_REF = re.compile(
+    rf"《([^》]+)》\s*(第{_LABEL_CHARS}*?部分第{_LABEL_CHARS}*?条|第{_LABEL_CHARS}*?(?:条|部分))"
+)
 
 
 @dataclass(frozen=True, slots=True)
