@@ -1,0 +1,55 @@
+{
+  "dataset": "evals/adversarial/policy-claims-v1.jsonl",
+  "split": "heldout",
+  "runs": 3,
+  "critic_model": "deepseek-v4-flash",
+  "verifier_model": "deepseek-v4-pro",
+  "metrics": {
+    "verifier": {
+      "runs": 3,
+      "error_drafts": 27,
+      "correct_drafts": 9,
+      "detection": 0.778,
+      "false_pos": 0.0,
+      "by_type": {
+        "not_stated": {
+          "n": 9,
+          "detected": 9,
+          "detection": 1.0
+        },
+        "number_mismatch": {
+          "n": 6,
+          "detected": 6,
+          "detection": 1.0
+        },
+        "qualifier_changed": {
+          "n": 12,
+          "detected": 6,
+          "detection": 0.5
+        }
+      },
+      "per_run": {
+        "1": {
+          "detection": 0.778,
+          "false_pos": 0.0
+        },
+        "2": {
+          "detection": 0.778,
+          "false_pos": 0.0
+        },
+        "3": {
+          "detection": 0.778,
+          "false_pos": 0.0
+        }
+      },
+      "input_tokens": 32370,
+      "output_tokens": 4098,
+      "located": 0.778,
+      "type_match": 0.429,
+      "claim_fp": 0.0,
+      "good_claims": 9,
+      "coverage_flags": 5,
+      "parse_errors": 0
+    }
+  }
+}
