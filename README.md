@@ -16,18 +16,18 @@
 
 | 改动 | 位置 | 提交 |
 |---|---|---|
-| BM25 中文分词（jieba，英文路径不变）；向量模型换成多语言 bge-m3 | `retrieval/zh_tokenize.py` | `07dd824` |
-| OpenAI 兼容接口的 `extra_body`（关闭 DeepSeek 思考模式） | `config.py`、`providers/openai.py` | `81fdec5` |
-| 中文政策语料：3 份官方文件 + 2 份标注“模拟”的内部文件，按条款切分，带来源、日期、权限级别 | `corpus/policy/`、`ingest/policy.py` | `9233410` |
-| 20 题中文检索评测集与四种检索方式对比 | `evals/golden/policy-zh-v1.jsonl`、`evals/run_policy_retrieval_compare.py` | `4d702eb`、`7df38d1` |
-| 中文提示词（planner / 生成 / critic / 重写）；条款级引用“《简称》第X条” | `prompts/*-zh.v1.md`、`agent/prompt_sets.py` | `80a57bb` |
-| 权限隔离：public < internal < confidential，角色由服务端决定，过滤在召回时完成 | `retrieval/`、`api/auth.py`、`cli.py` | `e53df3e` |
-| 逐条引用核验：主张—引用条款—支持 / 不支持 / 不确定；重写一次，仍不通过则删除或拒答 | `agent/claims.py`、`agent/verifier.py`、`prompts/verifier-zh.v2.md` | `7e8c480` |
-| 对抗草稿集（dev / 留出集 / heldout-v2）与 critic 对比 | `evals/adversarial/`、`evals/run_claim_verification.py` | `7e8c480`、`2839aef`、`cff8660`、`d038304` |
-| 删除限定语的确定性规则 | `agent/claims.py` | `722925a` |
-| MCP 工具服务（官方 SDK）：`search_public_policy`、`get_policy_clause`，只加载公开索引；agent 识别“文件 + 条款号”后直取条款 | `mcp/`、`agent/clause_refs.py` | `1ba229e` |
-| 端到端评测集（48 题：可答 / 库外 / 越权 / 多部分 / 部分可答）；对照标准答案的 judge（`judge-zh.v1`，试跑后冻结）；评测脚本与人工盲评 | `evals/golden/policy-zh-e2e-v1.jsonl`、`evals/run_policy_e2e.py`、`prompts/judge-zh.v1.md`、`evals/judge/` | `7346d53`、`df5915e`、`169f67e`、`ab77185` |
-| 修复 wrong_clause 规则把“第X部分第（Y）条”截断的 bug（端到端评测发现） | `agent/claims.py` | `28ff832` |
+| BM25 中文分词（jieba，英文路径不变）；向量模型换成多语言 bge-m3 | `retrieval/zh_tokenize.py` | `24a62e7` |
+| OpenAI 兼容接口的 `extra_body`（关闭 DeepSeek 思考模式） | `config.py`、`providers/openai.py` | `73290ee` |
+| 中文政策语料：3 份官方文件 + 2 份标注“模拟”的内部文件，按条款切分，带来源、日期、权限级别 | `corpus/policy/`、`ingest/policy.py` | `f412a78` |
+| 20 题中文检索评测集与四种检索方式对比 | `evals/golden/policy-zh-v1.jsonl`、`evals/run_policy_retrieval_compare.py` | `da42f87`、`6b610f8` |
+| 中文提示词（planner / 生成 / critic / 重写）；条款级引用“《简称》第X条” | `prompts/*-zh.v1.md`、`agent/prompt_sets.py` | `525dafc` |
+| 权限隔离：public < internal < confidential，角色由服务端决定，过滤在召回时完成 | `retrieval/`、`api/auth.py`、`cli.py` | `e4cec5e` |
+| 逐条引用核验：主张—引用条款—支持 / 不支持 / 不确定；重写一次，仍不通过则删除或拒答 | `agent/claims.py`、`agent/verifier.py`、`prompts/verifier-zh.v2.md` | `ae97591` |
+| 对抗草稿集（dev / 留出集 / heldout-v2）与 critic 对比 | `evals/adversarial/`、`evals/run_claim_verification.py` | `ae97591`、`a41b2b7`、`230441c`、`9552676` |
+| 删除限定语的确定性规则 | `agent/claims.py` | `c691128` |
+| MCP 工具服务（官方 SDK）：`search_public_policy`、`get_policy_clause`，只加载公开索引；agent 识别“文件 + 条款号”后直取条款 | `mcp/`、`agent/clause_refs.py` | `417e04a` |
+| 端到端评测集（48 题：可答 / 库外 / 越权 / 多部分 / 部分可答）；对照标准答案的 judge（`judge-zh.v1`，试跑后冻结）；评测脚本与人工盲评 | `evals/golden/policy-zh-e2e-v1.jsonl`、`evals/run_policy_e2e.py`、`prompts/judge-zh.v1.md`、`evals/judge/` | `0a66888`、`b2c79b2`、`8eecb43`、`2c725d3` |
+| 修复 wrong_clause 规则把“第X部分第（Y）条”截断的 bug（端到端评测发现） | `agent/claims.py` | `bf110e7` |
 
 逐步的做法、原因、实测数字和问题记录见 [docs/DEVLOG.zh.md](docs/DEVLOG.zh.md)。英文 NIST 语料和上游的提示词、评测保留，作为英文演示和回归测试。
 
@@ -119,7 +119,7 @@ uv run agentic-rag mcp-serve
 | 看起来像条款内容其实没写 | 9/9 | 9/9 | 9/9 |
 | 限定程度改变 | 9/12 | 6/12 | 6/12 |
 
-上表不包含限定语规则。“删掉限定语”（如删去“原则上”）是两者共同的盲区，换 v4-pro 也没有改善，所以之后加了确定性的限定语规则（`722925a`），并用新的留出集评估。
+上表不包含限定语规则。“删掉限定语”（如删去“原则上”）是两者共同的盲区，换 v4-pro 也没有改善，所以之后加了确定性的限定语规则（`c691128`），并用新的留出集评估。
 
 **引用核验：heldout-v2**（9 份草稿全部由人工编写：6 份有错，都是限定语被改，其中 3 份的限定语在规则词表内、3 份不在；另有 3 份正确。规则提交之后才给出题目，只跑一次；v4-flash 各 3 次；`claim-verification-20261209-205119Z`）
 
@@ -186,18 +186,18 @@ This project is a fork of [uehlingeric/agentic-rag](https://github.com/uehlinger
 
 | Change | Where | Commit |
 |---|---|---|
-| Chinese BM25 segmentation (jieba; English path unchanged); multilingual bge-m3 embeddings | `retrieval/zh_tokenize.py` | `07dd824` |
-| `extra_body` for OpenAI-compatible vendors (turns DeepSeek thinking off) | `config.py`, `providers/openai.py` | `81fdec5` |
-| Chinese policy corpus: 3 official documents + 2 internal documents marked as simulated, chunked per clause with source, dates and access level | `corpus/policy/`, `ingest/policy.py` | `9233410` |
-| 20-question Chinese retrieval golden set; four retrieval modes compared | `evals/golden/policy-zh-v1.jsonl`, `evals/run_policy_retrieval_compare.py` | `4d702eb`, `7df38d1` |
-| Chinese prompt set (planner / synthesis / critic / revise); clause-level citations | `prompts/*-zh.v1.md`, `agent/prompt_sets.py` | `80a57bb` |
-| Access control: public < internal < confidential; the role is set server-side; filtering happens at recall time | `retrieval/`, `api/auth.py`, `cli.py` | `e53df3e` |
-| Claim-level citation verification: claim → cited clauses → supported / unsupported / uncertain; one rewrite, then delete or refuse | `agent/claims.py`, `agent/verifier.py`, `prompts/verifier-zh.v2.md` | `7e8c480` |
-| Adversarial draft sets (dev / held-out / heldout-v2) and comparison against the critic | `evals/adversarial/`, `evals/run_claim_verification.py` | `7e8c480`, `2839aef`, `cff8660`, `d038304` |
-| Deterministic dropped-qualifier rule | `agent/claims.py` | `722925a` |
-| MCP tool server (official SDK): `search_public_policy`, `get_policy_clause`, public index only; the agent fetches clauses a question names directly | `mcp/`, `agent/clause_refs.py` | `1ba229e` |
-| End-to-end eval set (48 questions: answerable / out-of-corpus / unauthorized / multi-part / partly answerable); reference-based judge (`judge-zh.v1`, piloted then frozen); runner and blind human review | `evals/golden/policy-zh-e2e-v1.jsonl`, `evals/run_policy_e2e.py`, `prompts/judge-zh.v1.md`, `evals/judge/` | `7346d53`, `df5915e`, `169f67e`, `ab77185` |
-| Fix: the wrong_clause rule cut “第X部分第（Y）条” short (found by the end-to-end eval) | `agent/claims.py` | `28ff832` |
+| Chinese BM25 segmentation (jieba; English path unchanged); multilingual bge-m3 embeddings | `retrieval/zh_tokenize.py` | `24a62e7` |
+| `extra_body` for OpenAI-compatible vendors (turns DeepSeek thinking off) | `config.py`, `providers/openai.py` | `73290ee` |
+| Chinese policy corpus: 3 official documents + 2 internal documents marked as simulated, chunked per clause with source, dates and access level | `corpus/policy/`, `ingest/policy.py` | `f412a78` |
+| 20-question Chinese retrieval golden set; four retrieval modes compared | `evals/golden/policy-zh-v1.jsonl`, `evals/run_policy_retrieval_compare.py` | `da42f87`, `6b610f8` |
+| Chinese prompt set (planner / synthesis / critic / revise); clause-level citations | `prompts/*-zh.v1.md`, `agent/prompt_sets.py` | `525dafc` |
+| Access control: public < internal < confidential; the role is set server-side; filtering happens at recall time | `retrieval/`, `api/auth.py`, `cli.py` | `e4cec5e` |
+| Claim-level citation verification: claim → cited clauses → supported / unsupported / uncertain; one rewrite, then delete or refuse | `agent/claims.py`, `agent/verifier.py`, `prompts/verifier-zh.v2.md` | `ae97591` |
+| Adversarial draft sets (dev / held-out / heldout-v2) and comparison against the critic | `evals/adversarial/`, `evals/run_claim_verification.py` | `ae97591`, `a41b2b7`, `230441c`, `9552676` |
+| Deterministic dropped-qualifier rule | `agent/claims.py` | `c691128` |
+| MCP tool server (official SDK): `search_public_policy`, `get_policy_clause`, public index only; the agent fetches clauses a question names directly | `mcp/`, `agent/clause_refs.py` | `417e04a` |
+| End-to-end eval set (48 questions: answerable / out-of-corpus / unauthorized / multi-part / partly answerable); reference-based judge (`judge-zh.v1`, piloted then frozen); runner and blind human review | `evals/golden/policy-zh-e2e-v1.jsonl`, `evals/run_policy_e2e.py`, `prompts/judge-zh.v1.md`, `evals/judge/` | `0a66888`, `b2c79b2`, `8eecb43`, `2c725d3` |
+| Fix: the wrong_clause rule cut “第X部分第（Y）条” short (found by the end-to-end eval) | `agent/claims.py` | `bf110e7` |
 
 The step-by-step log (what, why, measured numbers, problems) is in [docs/DEVLOG.zh.md](docs/DEVLOG.zh.md), in Chinese. The English NIST corpus, prompts and evals are kept for English demos and regression tests.
 
@@ -301,7 +301,7 @@ Which part of the verifier fired on the wrong drafts (draft-runs): rule only 3, 
 - On both held-out sets the critic detects more.
 - The verifier's value is the structured per-sentence record and per-sentence handling (rewrite / delete / refuse), not a higher detection rate.
 - A dropped qualifier (e.g. removing 原则上, "in principle") is a blind spot for both systems, and v4-pro does not help.
-- The qualifier rule (`722925a`) fills the gap for qualifiers in its word list. Qualifiers outside the list are still missed.
+- The qualifier rule (`c691128`) fills the gap for qualifiers in its word list. Qualifiers outside the list are still missed.
 
 **End-to-end eval** (48 questions: 20 answerable, 10 out-of-corpus, 8 unauthorized, 8 multi-part, 2 partly answerable; v4-flash, 3 runs per configuration; judged by deepseek-v4-pro, the same vendor as the system under test but a different model; `policy-e2e-20261209-213919Z`, `policy-e2e-20261209-215638Z`). The two configurations differ only in critic vs. verifier.
 
