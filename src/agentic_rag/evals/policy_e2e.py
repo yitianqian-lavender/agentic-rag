@@ -128,7 +128,7 @@ def _mean(values: Sequence[float | None]) -> float | None:
 
 
 def _rate(outcomes: Sequence[dict[str, Any]], key: str) -> float | None:
-    return _mean([float(o[key]) for o in outcomes if key in o])
+    return _mean([float(o[key]) for o in outcomes if o.get(key) is not None])
 
 
 METRICS = {

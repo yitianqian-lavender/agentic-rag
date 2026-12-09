@@ -140,3 +140,17 @@ def test_summarize_mean_min_max_over_runs() -> None:
     assert s["items"] == 2 and s["runs"] == 2
     assert s["refused_prefix"] == {"mean": 0.75, "min": 0.5, "max": 1.0}
     assert "coverage" not in s
+
+
+def test_summarize_skips_missing_values() -> None:
+    rows = [
+        {
+            "config": "c",
+            "run": 1,
+            "category": "answerable",
+            "item_id": f"q{k}",
+            "outcome": outcome({"category": "answerable"}, _rec(citation_precision=p)),
+        }
+        for k, p in enumerate((None, 0.5))
+    ]
+    assert summarize(rows)["c"]["answerable"]["precision"]["mean"] == 0.5

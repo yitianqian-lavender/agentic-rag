@@ -192,6 +192,15 @@ async def main(args: argparse.Namespace) -> None:
         wanted = set(args.ids.split(","))
         items = [i for i in items if i["id"] in wanted]
     configs = args.configs.split(",")
+    if args.summarize:
+        # Rebuild the summary and sample sheet from an existing run, no model calls.
+        out = Path(args.summarize)
+        rows = [json.loads(line) for line in out.read_text("utf-8").splitlines() if line]
+        configs = sorted({r["config"] for r in rows}, key=list(CONFIGS).index)
+        items = [i for i in items if i["id"] in {r["item_id"] for r in rows}]
+        args.runs = len({r["run"] for r in rows})
+        write_reports(rows, out, base, args, items, configs)
+        return
     llm = get_llm_provider("openai", base)
     judge_llm = get_llm_provider("openai", base)
     chunks = load_chunks(DATA_DIR / "corpus" / "chunks.jsonl")
@@ -230,14 +239,23 @@ async def main(args: argparse.Namespace) -> None:
                 for rec in batch:
                     f.write(json.dumps(rec, ensure_ascii=False) + "\n")
                     rows.append(rec)
-                done = [r for r in batch]
                 print(
-                    f"run {run} {config}: {len(done)} items, "
-                    f"refused {sum(r['refusal'] for r in done)}, "
-                    f"judge correct {sum(r['judge']['verdict'] == 'correct' for r in done)}",
+                    f"run {run} {config}: {len(batch)} items, "
+                    f"refused {sum(r['refusal'] for r in batch)}, "
+                    f"judge correct {sum(r['judge']['verdict'] == 'correct' for r in batch)}",
                     flush=True,
                 )
+    write_reports(rows, out, base, args, items, configs)
 
+
+def write_reports(
+    rows: list[dict[str, Any]],
+    out: Path,
+    base: Settings,
+    args: argparse.Namespace,
+    items: list[dict[str, Any]],
+    configs: list[str],
+) -> None:
     groups: dict[str, Any] = {c: (lambda r, c=c: r["category"] == c) for c in CATEGORIES}
     groups["answerable_no_prompt_overlap"] = lambda r: (
         r["category"] == "answerable" and not r["prompt_overlap"]
@@ -295,4 +313,5 @@ if __name__ == "__main__":
     parser.add_argument("--concurrency", type=int, default=4)
     parser.add_argument("--seed", type=int, default=20261209)
     parser.add_argument("--out-dir", default="evals/results")
+    parser.add_argument("--summarize", default="", help="Rebuild reports from this .jsonl")
     asyncio.run(main(parser.parse_args()))
