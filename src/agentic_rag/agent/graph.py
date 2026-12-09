@@ -22,15 +22,24 @@ it only routes on the channel state.
 from __future__ import annotations
 
 import time
+import uuid
 from collections.abc import Awaitable, Callable, Sequence
-from typing import Protocol, cast
+from typing import Any, Protocol, cast
 
+from langchain_core.runnables import RunnableConfig
+from langgraph.checkpoint.base import BaseCheckpointSaver
 from langgraph.graph import END, START, StateGraph
 from langgraph.graph.state import CompiledStateGraph
+from langgraph.types import Command, interrupt
 
 from agentic_rag.agent.claims import prune_claims
 from agentic_rag.agent.clause_refs import find_clause_refs
 from agentic_rag.agent.critic import critique_draft
+from agentic_rag.agent.escalation import (
+    HUMAN_REJECTED_TEXT,
+    escalation_reasons,
+    handoff_declined,
+)
 from agentic_rag.agent.gather import gather
 from agentic_rag.agent.planner import plan_query
 from agentic_rag.agent.prompt_sets import resolve_prompt_set
@@ -77,6 +86,9 @@ def build_graph(
     synthesize: NodeFn,
     critic: NodeFn,
     max_revisions: int,
+    finalize: NodeFn | None = None,
+    human_review: NodeFn | None = None,
+    checkpointer: BaseCheckpointSaver[str] | None = None,
 ) -> CompiledStateGraph[AgentState]:
     """Compile the agent loop graph.
 
@@ -86,6 +98,11 @@ def build_graph(
         synthesize: Node function: AgentState -> dict[str, object].
         critic: Node function: AgentState -> dict[str, object].
         max_revisions: Maximum times synthesize re-enters after critic REVISE.
+        finalize: Optional node run once the loop ends (claim pruning and
+            escalation reasons); without it the loop ends at END.
+        human_review: Optional node after finalize, entered only when
+            ``escalation`` is non-empty; it pauses with ``interrupt()``.
+        checkpointer: Required with ``human_review`` (the pause is stored there).
 
     Returns:
         Compiled graph ready for ainvoke(initial_state(...)).
@@ -122,11 +139,28 @@ def build_graph(
         route_critic,
         {
             "revise": "synthesize",
-            "finalize": END,
+            "finalize": "finalize" if finalize is not None else END,
         },
     )
+    if finalize is not None:
+        graph.add_node("finalize", finalize)  # type: ignore[call-overload]
+        if human_review is not None:
+            if checkpointer is None:
+                msg = "human_review needs a checkpointer to store the pause"
+                raise ValueError(msg)
+            graph.add_node("human_review", human_review)  # type: ignore[call-overload]
 
-    return graph.compile()
+            def route_finalize(state: AgentState) -> str:
+                return "review" if state.get("escalation") else "done"
+
+            graph.add_conditional_edges(
+                "finalize", route_finalize, {"review": "human_review", "done": END}
+            )
+            graph.add_edge("human_review", END)
+        else:
+            graph.add_edge("finalize", END)
+
+    return graph.compile(checkpointer=checkpointer)
 
 
 class AgenticPipeline:
@@ -147,8 +181,12 @@ class AgenticPipeline:
         settings: Settings,
         *,
         tools: SupportsClauseLookup | None = None,
+        checkpointer: BaseCheckpointSaver[str] | None = None,
     ) -> None:
         self.retriever = retriever
+        # Human review is on exactly when a checkpointer is given: escalated
+        # answers then pause in human_review until resume().
+        self.checkpointer = checkpointer
         # With tools, a question naming "document + clause" is answered from
         # the clauses fetched directly, not from what retrieval ranks first.
         self.tools = tools
@@ -163,12 +201,66 @@ class AgenticPipeline:
         )
 
     async def ask(
-        self, question: str, *, mode: RetrievalMode = RetrievalMode.HYBRID
+        self,
+        question: str,
+        *,
+        mode: RetrievalMode = RetrievalMode.HYBRID,
+        user_requested: bool = False,
     ) -> AgentAnswer:
         """Run the full agent loop on one question.
 
-        The graph is compiled per call so the node closures can capture
-        ``mode``; compilation is cheap relative to a single LLM call.
+        With a checkpointer, an answer that escalates stops before reaching
+        the asker: the returned ``AgentAnswer`` carries ``pending_review`` (the
+        review id) and a placeholder answer; ``resume`` finishes it.
+
+        Args:
+            question: The (guardrail-processed) question.
+            mode: Retrieval mode.
+            user_requested: The asker asked for a human reviewer.
+        """
+        graph = self._build(mode)
+        config: RunnableConfig | None = None
+        review_id = None
+        if self.checkpointer is not None:
+            review_id = uuid.uuid4().hex
+            config = {"configurable": {"thread_id": review_id}}
+        final = cast(
+            AgentState,
+            await graph.ainvoke(initial_state(question, user_requested=user_requested), config),
+        )
+        pending = review_id if "__interrupt__" in final else None
+        return self._to_answer(final, pending_review=pending)
+
+    async def resume(
+        self,
+        review_id: str,
+        decision: dict[str, Any],
+        *,
+        mode: RetrievalMode = RetrievalMode.HYBRID,
+    ) -> AgentAnswer:
+        """Finish a paused run with the reviewer's decision.
+
+        Only the ``human_review`` node runs; everything before it is read
+        from the checkpoint. ``decision`` is validated by the caller
+        (``review.ReviewService``) and must hold ``action`` (approve | edit |
+        reject), ``reviewer``, ``reviewer_role``, ``reason``, and for edit
+        ``answer``; ``warnings`` and ``waited_seconds`` are recorded as given.
+        """
+        if self.checkpointer is None:
+            msg = "resume needs the checkpointer the run was paused in"
+            raise RuntimeError(msg)
+        graph = self._build(mode)
+        config: RunnableConfig = {"configurable": {"thread_id": review_id}}
+        command: Command[Any] = Command(resume=decision)
+        final = cast(AgentState, await graph.ainvoke(command, config))
+        if "__interrupt__" in final:  # pragma: no cover - human_review never re-interrupts
+            raise RuntimeError(f"review {review_id} paused again on resume")
+        return self._to_answer(final, pending_review=None)
+
+    def _build(self, mode: RetrievalMode) -> CompiledStateGraph[AgentState]:
+        """Compile the graph for one run; node closures capture ``mode``.
+
+        Compilation is cheap relative to a single LLM call.
         """
         settings = self.settings
 
@@ -445,6 +537,133 @@ class AgenticPipeline:
                 "trace": (event,),
             }
 
+        async def finalize_node(state: AgentState) -> dict[str, object]:
+            """Settle the answer: claim pruning (verifier mode) and escalation.
+
+            Was post-graph code in ``ask``; moved here so the human review
+            pause sees the pruned answer. With review off it computes the
+            same answer and the same ``prune`` trace event as before.
+            """
+            plan = state["plan"]
+            context = state["context"]
+            if plan is None or context is None:  # pragma: no cover - graph runs all nodes
+                raise RuntimeError("finalize ran before plan/context")
+            draft_text = state["draft"]
+            refusal = state["draft_refusal"]
+            critiques = state["critiques"]
+            caveat = bool(critiques) and critiques[-1].verdict is CriticVerdict.REVISE
+            verifications = state["verifications"]
+            pruned: tuple[int, ...] = ()
+            verification_refusal = False
+            coverage_complete = True
+            events: list[TraceEvent] = []
+            if self.use_verifier and verifications and not refusal:
+                # The last round always judged the final draft (refusal drafts
+                # skip verification). Claims that still fail are deleted; if no
+                # supported claim is left, the answer becomes a refusal.
+                last = verifications[-1]
+                pruned = tuple(c.claim_id for c in last.failing)
+                kept_claims = [c for c in last.checks if c.kind == "claim" and c.passed]
+                if pruned:
+                    draft_text = prune_claims(draft_text, last.spans, set(pruned))
+                if not kept_claims:
+                    verification_refusal = True
+                    refusal = True
+                    draft_text = VERIFICATION_REFUSAL_TEXT
+                # Coverage cannot be fixed by deletion: ship with a caveat.
+                coverage_complete = last.coverage_complete
+                caveat = not coverage_complete
+                events.append(
+                    TraceEvent(
+                        node="prune",
+                        seconds=0.0,
+                        payload={
+                            "pruned_claim_ids": list(pruned),
+                            "verification_refusal": verification_refusal,
+                            "coverage_complete": last.coverage_complete,
+                            "answer": draft_text,
+                        },
+                    )
+                )
+            user_requested = state["user_requested"]
+            reasons = escalation_reasons(
+                verifier_on=self.use_verifier,
+                refusal=refusal,
+                verification_refusal=verification_refusal,
+                pruned=bool(pruned),
+                coverage_complete=coverage_complete,
+                multi_hop=plan.kind is PlanKind.MULTI_HOP,
+                text=draft_text,
+                context_size=len(context.chunks),
+                user_requested=user_requested,
+            )
+            declined = handoff_declined(
+                user_requested=user_requested, refusal=refusal, reasons=reasons
+            )
+            review_on = self.checkpointer is not None
+            if reasons and review_on:
+                events.append(
+                    TraceEvent(
+                        node="escalate",
+                        seconds=0.0,
+                        payload={"reasons": [r.value for r in reasons]},
+                    )
+                )
+            if declined:
+                events.append(
+                    TraceEvent(
+                        node="escalate",
+                        seconds=0.0,
+                        payload={"reasons": [], "handoff_declined": True},
+                    )
+                )
+            return {
+                "answer_text": draft_text,
+                "answer_refusal": refusal,
+                "verification_refusal": verification_refusal,
+                "pruned_claim_ids": pruned,
+                "caveat": caveat,
+                # Without review the graph has no edge to human_review, so the
+                # reasons are only recorded (evals count them).
+                "escalation": tuple(r.value for r in reasons),
+                "handoff_declined": declined,
+                "trace": tuple(events),
+            }
+
+        async def human_review_node(state: AgentState) -> dict[str, object]:
+            """Pause for a reviewer, then apply the decision.
+
+            ``interrupt`` stops the run here; on resume the node starts over
+            and ``interrupt`` returns the decision, so nothing before it may
+            have side effects.
+            """
+            decision = interrupt({"reasons": list(state["escalation"])})
+            action = decision["action"]
+            if action == "approve":
+                text, refusal = state["answer_text"], state["answer_refusal"]
+            elif action == "edit":
+                text, refusal = decision["answer"], False
+            elif action == "reject":
+                text, refusal = HUMAN_REJECTED_TEXT, True
+            else:  # pragma: no cover - ReviewService validates the action
+                raise ValueError(f"unknown review action {action!r}")
+            record = {
+                "action": action,
+                "reviewer": decision["reviewer"],
+                "reviewer_role": decision["reviewer_role"],
+                "reason": decision.get("reason", ""),
+                "edited": action == "edit",
+                "warnings": list(decision.get("warnings", [])),
+                "waited_seconds": decision.get("waited_seconds"),
+                "reasons": list(state["escalation"]),
+            }
+            return {
+                "answer_text": text,
+                "answer_refusal": refusal,
+                "review": record,
+                "trace": (TraceEvent(node="human_review", seconds=0.0, payload=record),),
+            }
+
         graph = build_graph(
             planner=planner_node,
             retrieve=retrieve_node,
@@ -455,53 +674,37 @@ class AgenticPipeline:
                 if self.use_verifier
                 else settings.agent.max_revisions
             ),
+            finalize=finalize_node,
+            human_review=human_review_node if self.checkpointer is not None else None,
+            checkpointer=self.checkpointer,
         )
+        return graph
         # ainvoke's declared return is dict[str, Any]; the channels are AgentState's
-        final = cast(AgentState, await graph.ainvoke(initial_state(question)))
 
+    def _to_answer(self, final: AgentState, *, pending_review: str | None) -> AgentAnswer:
+        """Map final (or paused) graph state to an ``AgentAnswer``.
+
+        After a SQLite resume, tuple channels arrive as lists; they are
+        turned back into tuples here.
+        """
         plan = final["plan"]
         context = final["context"]
         if plan is None or context is None:  # pragma: no cover - graph always runs all nodes
             raise RuntimeError("graph finished without plan/context")
+        plan = Plan(kind=PlanKind(plan.kind), sub_queries=tuple(plan.sub_queries))
+        chunks = list(context.chunks)
+        critiques = tuple(final["critiques"])
+        trace = tuple(final["trace"])
 
-        draft_text = final["draft"]
-        refusal = final["draft_refusal"]
-        critiques = final["critiques"]
-        caveat = bool(critiques) and critiques[-1].verdict is CriticVerdict.REVISE
-        trace = final["trace"]
-        verifications = final["verifications"]
-        pruned: tuple[int, ...] = ()
-        verification_refusal = False
-        if self.use_verifier and verifications and not refusal:
-            # The last round always judged the final draft (refusal drafts
-            # skip verification). Claims that still fail are deleted; if no
-            # supported claim is left, the answer becomes a refusal.
-            last = verifications[-1]
-            pruned = tuple(c.claim_id for c in last.failing)
-            kept_claims = [c for c in last.checks if c.kind == "claim" and c.passed]
-            if pruned:
-                draft_text = prune_claims(draft_text, last.spans, set(pruned))
-            if not kept_claims:
-                verification_refusal = True
-                refusal = True
-                draft_text = VERIFICATION_REFUSAL_TEXT
-            # Coverage cannot be fixed by deletion: ship with a caveat.
-            caveat = not last.coverage_complete
-            trace = (
-                *trace,
-                TraceEvent(
-                    node="prune",
-                    seconds=0.0,
-                    payload={
-                        "pruned_claim_ids": list(pruned),
-                        "verification_refusal": verification_refusal,
-                        "coverage_complete": last.coverage_complete,
-                        "answer": draft_text,
-                    },
-                ),
-            )
-
-        citation_result = resolve_citations(draft_text, context.chunks)
+        if pending_review is not None:
+            # Nothing reaches the asker while the review is open.
+            answer_text, refusal, citations, invalid = "", False, [], []
+        else:
+            citation_result = resolve_citations(final["answer_text"], chunks)
+            answer_text = citation_result.text
+            refusal = final["answer_refusal"]
+            citations = citation_result.citations
+            invalid = citation_result.invalid_markers
 
         # One StageTiming per node, summed across loop iterations
         node_seconds: dict[str, float] = {}
@@ -510,22 +713,26 @@ class AgenticPipeline:
         timings = [StageTiming(stage, seconds) for stage, seconds in node_seconds.items()]
 
         answer = Answer(
-            text=citation_result.text,
-            citations=citation_result.citations,
-            context=context.chunks,
+            text=answer_text,
+            citations=citations,
+            context=chunks,
             usage=final["usage"],
             timings=timings,
             refusal=refusal,
-            invalid_citations=citation_result.invalid_markers,
+            invalid_citations=invalid,
         )
         return AgentAnswer(
             answer=answer,
             plan=plan,
             revisions=final["revision_count"],
             critiques=critiques,
-            caveat=caveat,
+            caveat=final["caveat"],
             trace=trace,
-            verifications=verifications,
-            pruned_claim_ids=pruned,
-            verification_refusal=verification_refusal,
+            verifications=tuple(final["verifications"]),
+            pruned_claim_ids=tuple(final["pruned_claim_ids"]),
+            verification_refusal=final["verification_refusal"],
+            escalation=tuple(final["escalation"]),
+            pending_review=pending_review,
+            review=final.get("review"),
+            handoff_declined=final["handoff_declined"],
         )

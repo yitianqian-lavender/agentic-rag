@@ -3,7 +3,7 @@
 Frozen surface between the graph nodes (planner, retrieve, synthesize, critic),
 the LangGraph wiring in ``graph``, and the CLI/eval consumers. ``AgentState``
 is the LangGraph channel schema: ``usage``, ``critiques``, and ``trace`` are
-append/accumulate channels (``operator.add``), everything else is
+append/accumulate channels (``operator.add`` / ``concat``), everything else is
 last-write-wins. Nodes return partial updates and must therefore never re-emit
 an accumulate channel value they did not produce in that step.
 """
@@ -11,6 +11,7 @@ an accumulate channel value they did not produce in that step.
 from __future__ import annotations
 
 import operator
+from collections.abc import Sequence
 from dataclasses import dataclass, field
 from enum import StrEnum
 from typing import Annotated, Any, TypedDict
@@ -83,6 +84,15 @@ class TraceEvent:
     payload: dict[str, object] = field(default_factory=dict)
 
 
+def concat(left: Sequence[Any], right: Sequence[Any]) -> tuple[Any, ...]:
+    """Accumulate reducer for tuple channels.
+
+    A SQLite checkpoint stores tuples as lists, so after a resume the stored
+    value is a list; ``operator.add`` would then fail on list + tuple.
+    """
+    return (*left, *right)
+
+
 class AgentState(TypedDict):
     """LangGraph channel schema for one ask() invocation."""
 
@@ -93,19 +103,31 @@ class AgentState(TypedDict):
     draft: str
     draft_refusal: bool
     critique: Critique | None
-    critiques: Annotated[tuple[Critique, ...], operator.add]
+    critiques: Annotated[tuple[Critique, ...], concat]
     revision_count: int
     usage: Annotated[Usage, operator.add]
-    trace: Annotated[tuple[TraceEvent, ...], operator.add]
+    trace: Annotated[tuple[TraceEvent, ...], concat]
     # verifier.Verification rounds (policy-zh); typed Any to avoid an import
     # cycle (verifier imports this module).
-    verifications: Annotated[tuple[Any, ...], operator.add]
+    verifications: Annotated[tuple[Any, ...], concat]
     # ScoredChunks fetched directly by clause number (MCP get_policy_clause);
     # placed first in the context ahead of the retrieved chunks.
     pinned: tuple[Any, ...]
+    # Set by the finalize node: the answer after claim pruning, and why it
+    # waits for a reviewer (escalation.EscalationReason values, may be empty).
+    answer_text: str
+    answer_refusal: bool
+    verification_refusal: bool
+    pruned_claim_ids: tuple[int, ...]
+    caveat: bool
+    user_requested: bool
+    escalation: tuple[str, ...]
+    handoff_declined: bool
+    # The reviewer's decision record, set by the human_review node.
+    review: dict[str, Any] | None
 
 
-def initial_state(question: str) -> AgentState:
+def initial_state(question: str, *, user_requested: bool = False) -> AgentState:
     """Fresh channel values for one graph invocation."""
     return AgentState(
         question=question,
@@ -121,6 +143,15 @@ def initial_state(question: str) -> AgentState:
         trace=(),
         verifications=(),
         pinned=(),
+        answer_text="",
+        answer_refusal=False,
+        verification_refusal=False,
+        pruned_claim_ids=(),
+        caveat=False,
+        user_requested=user_requested,
+        escalation=(),
+        handoff_declined=False,
+        review=None,
     )
 
 
@@ -145,6 +176,14 @@ class AgentAnswer:
     verifications: tuple[Any, ...] = ()
     pruned_claim_ids: tuple[int, ...] = ()
     verification_refusal: bool = False
+    # Human review: the reasons this answer escalated (computed even when
+    # review is off, so evals can count them), the review id while it waits
+    # (``answer`` is then a placeholder), the reviewer's decision record once
+    # resumed, and whether a user's request for a human was declined.
+    escalation: tuple[str, ...] = ()
+    pending_review: str | None = None
+    review: dict[str, Any] | None = None
+    handoff_declined: bool = False
 
 
 def trace_to_json(events: tuple[TraceEvent, ...]) -> list[dict[str, object]]:

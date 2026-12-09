@@ -43,6 +43,10 @@ HANDOFF_DECLINED_TEXT = (
 )
 
 
+HUMAN_REJECTED_TEXT = "人工复核未通过，暂不能给出答案。"
+PENDING_REVIEW_TEXT = "该问题已转人工复核，复核完成后可凭复核编号查询结果。"
+
+
 def cites_context(text: str, context_size: int) -> bool:
     """True if ``text`` carries at least one ``[n]`` that points into the context."""
     return any(1 <= int(m) <= context_size for m in _MARKER.findall(text))

@@ -63,6 +63,8 @@ class RefusalReason(StrEnum):
     OUT_OF_CORPUS = "out_of_corpus"
     # Claim-level verifier deleted every claim (none supported by its citations).
     UNVERIFIED = "unverified"
+    # A human reviewer rejected the answer (human review, agent.escalation).
+    HUMAN_REJECTED = "human_rejected"
     INPUT_PII = "input_pii"
     INPUT_INJECTION = "input_injection"
     OUTPUT_PII = "output_pii"

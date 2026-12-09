@@ -60,6 +60,7 @@ async def run_item(item: dict[str, Any], llm: Any, retriever: Retriever) -> dict
         "pruned_claim_ids": list(meta.pruned_claim_ids) if meta else [],
         "verification_refusal": bool(meta and meta.verification_refusal),
         "trace_nodes": [e.node for e in meta.trace] if meta else [],
+        "escalation": list(getattr(meta, "escalation", ())) if meta else [],
     }
 
 
@@ -101,7 +102,7 @@ async def main(args: argparse.Namespace) -> None:
             llm = PlaybackLLM(load_cassette(cassette), name="openai")
             rows.append(await run_item(item, llm, retriever))
         print(f"{item['id']}: refusal={rows[-1]['refusal_reason']} nodes={rows[-1]['trace_nodes']}")
-    name = "results.json" if args.record else "replay-results.json"
+    name = args.out or ("results.json" if args.record else "replay-results.json")
     (out_dir / name).write_text(json.dumps(rows, ensure_ascii=False, indent=1), "utf-8")
     print(f"wrote {out_dir / name}")
 
@@ -109,6 +110,7 @@ async def main(args: argparse.Namespace) -> None:
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("--ids", default="zh-q01,zh-q14,zh-q18,zh-m08,zh-p01")
+    parser.add_argument("--out", default="", help="Result file name inside the run directory")
     group = parser.add_mutually_exclusive_group(required=True)
     group.add_argument("--record", default="")
     group.add_argument("--replay", default="")
