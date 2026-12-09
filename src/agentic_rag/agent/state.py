@@ -13,7 +13,7 @@ from __future__ import annotations
 import operator
 from dataclasses import dataclass, field
 from enum import StrEnum
-from typing import Annotated, TypedDict
+from typing import Annotated, Any, TypedDict
 
 from agentic_rag.pipeline.base import Answer
 from agentic_rag.pipeline.context import BuiltContext
@@ -97,6 +97,9 @@ class AgentState(TypedDict):
     revision_count: int
     usage: Annotated[Usage, operator.add]
     trace: Annotated[tuple[TraceEvent, ...], operator.add]
+    # verifier.Verification rounds (policy-zh); typed Any to avoid an import
+    # cycle (verifier imports this module).
+    verifications: Annotated[tuple[Any, ...], operator.add]
 
 
 def initial_state(question: str) -> AgentState:
@@ -113,6 +116,7 @@ def initial_state(question: str) -> AgentState:
         revision_count=0,
         usage=Usage.zero(),
         trace=(),
+        verifications=(),
     )
 
 
@@ -131,6 +135,12 @@ class AgentAnswer:
     critiques: tuple[Critique, ...]
     caveat: bool
     trace: tuple[TraceEvent, ...]
+    # Verifier mode only: every round (verifier.Verification), the claim ids
+    # deleted from the final draft, and whether deleting them left nothing
+    # (the answer was then turned into a refusal).
+    verifications: tuple[Any, ...] = ()
+    pruned_claim_ids: tuple[int, ...] = ()
+    verification_refusal: bool = False
 
 
 def trace_to_json(events: tuple[TraceEvent, ...]) -> list[dict[str, object]]:

@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import re
 from pathlib import Path
 
 import numpy as np
@@ -82,10 +83,28 @@ class EchoLLM:
     ) -> Completion:
         self.messages.extend(messages)
         prompt = messages[-1].content
-        if "检索规划器" in prompt:
+        head = prompt[:40]  # each prompt names its role in the first line
+        if "检索规划器" in head:
             text = '{"classification": "direct"}'
-        elif "审稿人" in prompt:
+        elif head.startswith("你是一名严格的审稿人"):
             text = '{"verdict": "pass"}'
+        elif "引用核验员" in head:  # claim verifier: everything supported
+            ids = sorted({int(i) for i in re.findall(r'"id": (\d+)', prompt)})
+            text = json.dumps(
+                {
+                    "claims": [
+                        {
+                            "id": i,
+                            "kind": "claim",
+                            "verdict": "supported",
+                            "error_type": None,
+                            "reason": "ok",
+                        }
+                        for i in ids
+                    ],
+                    "coverage": {"complete": True, "missing": ""},
+                }
+            )
         else:
             text = "\n".join(m.content for m in messages) + " [1][2][3]"
         return Completion(text=text, model="echo", usage=Usage.zero())
@@ -97,7 +116,15 @@ def _docs() -> list[PolicyDoc]:
 
 def _restricted_fragments(docs: list[PolicyDoc]) -> set[str]:
     """10-char windows of non-public clauses that never occur in public text."""
-    public = "".join(f"《{d.meta.title}》{d.body}" for d in docs if d.meta.access_level == "public")
+    public_docs = [d for d in docs if d.meta.access_level == "public"]
+    # Public text includes the citation labels the prompts print for public
+    # clauses (e.g. 《…实施规范（试行）》第十七条).
+    labels = [
+        ChunkRecord.from_json(row).citation_label
+        for d in public_docs
+        for row in build_chunk_rows(d)
+    ]
+    public = "".join(f"《{d.meta.title}》{d.body}" for d in public_docs) + "".join(labels)
     fragments: set[str] = set()
     for d in docs:
         if d.meta.access_level == "public":

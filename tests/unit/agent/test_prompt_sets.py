@@ -179,6 +179,7 @@ def test_zh_prompts_contain_no_restricted_corpus_text() -> None:
     from agentic_rag.ingest.policy import load_policy_doc
 
     prompts = "".join(load_prompt(prompt_name(b, "policy-zh")).text for b in BASES)
+    prompts += load_prompt("verifier-zh").text
     docs = [load_policy_doc(p) for p in (REPO_ROOT / "corpus" / "policy").glob("*.md")]
     # Restricted docs quote public titles; those fragments are public anyway.
     public_text = "".join(

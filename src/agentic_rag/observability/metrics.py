@@ -23,6 +23,7 @@ import sqlite3
 from contextlib import closing
 from dataclasses import dataclass
 from pathlib import Path
+from typing import Any
 
 from agentic_rag.config import Settings
 
@@ -61,6 +62,23 @@ class RequestMetric:
     refusal: bool
     refusal_reason: str | None
     error: bool = False
+
+
+@dataclass(frozen=True, slots=True)
+class ClaimCheckRow:
+    """One verified claim in one verification round (``claim_checks`` table)."""
+
+    request_id: str
+    source: str
+    ts: str
+    round_no: int
+    final: bool
+    claim_id: int
+    kind: str
+    verdict: str | None
+    error_type: str | None
+    check_source: str
+    pruned: bool
 
 
 class MetricsStore:
@@ -114,6 +132,28 @@ class MetricsStore:
             conn.execute("CREATE INDEX IF NOT EXISTS idx_metrics_provider ON metrics(provider)")
             conn.execute("CREATE INDEX IF NOT EXISTS idx_metrics_source ON metrics(source)")
 
+            # One row per verified claim per round (claim-level citation
+            # verifier). `final` = 1 for the round that judged the shipped
+            # draft, so failure types can be counted before and after rewrite.
+            conn.execute(
+                """
+                CREATE TABLE IF NOT EXISTS claim_checks (
+                    request_id TEXT NOT NULL,
+                    source TEXT NOT NULL,
+                    ts TEXT NOT NULL,
+                    round INTEGER NOT NULL,
+                    final INTEGER NOT NULL,
+                    claim_id INTEGER NOT NULL,
+                    kind TEXT NOT NULL,
+                    verdict TEXT,
+                    error_type TEXT,
+                    check_source TEXT NOT NULL,
+                    pruned INTEGER NOT NULL,
+                    PRIMARY KEY (request_id, source, round, claim_id)
+                )
+                """
+            )
+
     def _connect(self) -> sqlite3.Connection:
         conn = sqlite3.connect(self.db_path)
         conn.execute("PRAGMA busy_timeout=5000")
@@ -153,6 +193,70 @@ class MetricsStore:
                     1 if metric.error else 0,
                 ),
             )
+
+    def record_claims(self, rows: list[ClaimCheckRow]) -> None:
+        """Append claim-level verification rows (replacing on the same key)."""
+        if not rows:
+            return
+        with closing(self._connect()) as conn, conn:
+            conn.executemany(
+                """
+                INSERT OR REPLACE INTO claim_checks (
+                    request_id, source, ts, round, final, claim_id, kind,
+                    verdict, error_type, check_source, pruned
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                """,
+                [
+                    (
+                        r.request_id,
+                        r.source,
+                        r.ts,
+                        r.round_no,
+                        1 if r.final else 0,
+                        r.claim_id,
+                        r.kind,
+                        r.verdict,
+                        r.error_type,
+                        r.check_source,
+                        1 if r.pruned else 0,
+                    )
+                    for r in rows
+                ],
+            )
+
+    def claim_summary(self, *, since: str | None = None) -> list[dict[str, object]]:
+        """Claim counts by round type (first / final), verdict and error type."""
+        where = "WHERE kind = 'claim'"
+        params: list[object] = []
+        if since is not None:
+            where += " AND ts >= ?"
+            params.append(since)
+        with closing(self._connect()) as conn:
+            rows = conn.execute(
+                f"""
+                SELECT CASE WHEN round = 0 THEN 'first' ELSE 'rewrite' END AS round_kind,
+                       verdict, COALESCE(error_type, '-') AS error_type,
+                       COUNT(*) AS claims, SUM(pruned) AS pruned
+                FROM claim_checks {where}
+                GROUP BY round_kind, verdict, error_type
+                ORDER BY round_kind, verdict, claims DESC
+                """,
+                params,
+            ).fetchall()
+        keys = ("round", "verdict", "error_type", "claims", "pruned")
+        return [dict(zip(keys, row, strict=True)) for row in rows]
+
+    @staticmethod
+    def format_claims(rows: list[dict[str, object]]) -> str:
+        lines = [
+            "| round | verdict | error_type | claims | pruned |",
+            "|---|---|---|---|---|",
+        ]
+        lines += [
+            f"| {r['round']} | {r['verdict']} | {r['error_type']} | {r['claims']} | {r['pruned']} |"
+            for r in rows
+        ]
+        return "\n".join(lines)
 
     def summary(
         self, *, since: str | None = None, group: str = "provider"
@@ -392,3 +496,29 @@ def metrics_store_for(settings: Settings) -> MetricsStore | None:
 
     db_path = settings.metrics.db_path or (settings.data_dir / "metrics.db")
     return MetricsStore(db_path)
+
+
+def claim_rows(agent: Any, *, request_id: str, source: str, ts: str) -> list[ClaimCheckRow]:
+    """Flatten an ``AgentAnswer``'s verification rounds into ledger rows."""
+    rounds = agent.verifications
+    pruned = set(agent.pruned_claim_ids)
+    rows: list[ClaimCheckRow] = []
+    for i, verification in enumerate(rounds):
+        final = i == len(rounds) - 1
+        for check in verification.checks:
+            rows.append(
+                ClaimCheckRow(
+                    request_id=request_id,
+                    source=source,
+                    ts=ts,
+                    round_no=verification.round_no,
+                    final=final,
+                    claim_id=check.claim_id,
+                    kind=check.kind,
+                    verdict=check.verdict,
+                    error_type=check.error_type,
+                    check_source=check.source,
+                    pruned=final and check.claim_id in pruned,
+                )
+            )
+    return rows

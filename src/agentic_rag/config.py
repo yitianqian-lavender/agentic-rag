@@ -108,6 +108,15 @@ class AgentSettings(BaseModel):
     synthesis_prompt_version: int | None = None
     planner_max_tokens: int = 512
     critic_max_tokens: int = 1024
+    # Claim-level citation verifier (replaces the critic). "auto" = on for the
+    # policy-zh prompt set, off for NIST (which keeps the upstream critic).
+    verifier: Literal["auto", "on", "off"] = "auto"
+    # Verifier mode allows exactly one rewrite; claims still failing after it
+    # are deleted (and the answer refused if nothing is left).
+    verify_max_revisions: int = 1
+    verifier_max_tokens: int = 2048
+    verifier_model: str | None = None  # None = provider default model
+    verifier_prompt_version: int | None = None
 
 
 class GuardrailsSettings(BaseModel):

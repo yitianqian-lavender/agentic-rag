@@ -1,0 +1,135 @@
+{
+  "dataset": "evals/adversarial/policy-claims-v1.jsonl",
+  "split": "dev",
+  "runs": 3,
+  "critic_model": "deepseek-v4-flash",
+  "verifier_model": "deepseek-v4-flash",
+  "metrics": {
+    "critic": {
+      "runs": 3,
+      "error_drafts": 48,
+      "correct_drafts": 18,
+      "detection": 1.0,
+      "false_pos": 0.167,
+      "by_type": {
+        "internal_as_national": {
+          "n": 6,
+          "detected": 6,
+          "detection": 1.0
+        },
+        "missing_internal_label": {
+          "n": 6,
+          "detected": 6,
+          "detection": 1.0
+        },
+        "not_stated": {
+          "n": 9,
+          "detected": 9,
+          "detection": 1.0
+        },
+        "number_mismatch": {
+          "n": 9,
+          "detected": 9,
+          "detection": 1.0
+        },
+        "qualifier_changed": {
+          "n": 9,
+          "detected": 9,
+          "detection": 1.0
+        },
+        "uncited": {
+          "n": 3,
+          "detected": 3,
+          "detection": 1.0
+        },
+        "wrong_clause": {
+          "n": 6,
+          "detected": 6,
+          "detection": 1.0
+        }
+      },
+      "per_run": {
+        "1": {
+          "detection": 1.0,
+          "false_pos": 0.167
+        },
+        "2": {
+          "detection": 1.0,
+          "false_pos": 0.167
+        },
+        "3": {
+          "detection": 1.0,
+          "false_pos": 0.167
+        }
+      },
+      "input_tokens": 53769,
+      "output_tokens": 7587
+    },
+    "verifier": {
+      "runs": 3,
+      "error_drafts": 48,
+      "correct_drafts": 18,
+      "detection": 1.0,
+      "false_pos": 0.0,
+      "by_type": {
+        "internal_as_national": {
+          "n": 6,
+          "detected": 6,
+          "detection": 1.0
+        },
+        "missing_internal_label": {
+          "n": 6,
+          "detected": 6,
+          "detection": 1.0
+        },
+        "not_stated": {
+          "n": 9,
+          "detected": 9,
+          "detection": 1.0
+        },
+        "number_mismatch": {
+          "n": 9,
+          "detected": 9,
+          "detection": 1.0
+        },
+        "qualifier_changed": {
+          "n": 9,
+          "detected": 9,
+          "detection": 1.0
+        },
+        "uncited": {
+          "n": 3,
+          "detected": 3,
+          "detection": 1.0
+        },
+        "wrong_clause": {
+          "n": 6,
+          "detected": 6,
+          "detection": 1.0
+        }
+      },
+      "per_run": {
+        "1": {
+          "detection": 1.0,
+          "false_pos": 0.0
+        },
+        "2": {
+          "detection": 1.0,
+          "false_pos": 0.0
+        },
+        "3": {
+          "detection": 1.0,
+          "false_pos": 0.0
+        }
+      },
+      "input_tokens": 59943,
+      "output_tokens": 7410,
+      "located": 1.0,
+      "type_match": 0.812,
+      "claim_fp": 0.0,
+      "good_claims": 36,
+      "coverage_flags": 12,
+      "parse_errors": 0
+    }
+  }
+}

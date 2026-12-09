@@ -28,6 +28,7 @@ from typing import cast
 from langgraph.graph import END, START, StateGraph
 from langgraph.graph.state import CompiledStateGraph
 
+from agentic_rag.agent.claims import prune_claims
 from agentic_rag.agent.critic import critique_draft
 from agentic_rag.agent.gather import gather
 from agentic_rag.agent.planner import plan_query
@@ -41,6 +42,7 @@ from agentic_rag.agent.state import (
     initial_state,
 )
 from agentic_rag.agent.synthesizer import synthesize_draft
+from agentic_rag.agent.verifier import VERIFICATION_REFUSAL_TEXT, verify_draft
 from agentic_rag.config import Settings
 from agentic_rag.observability import set_usage_attributes, tracer
 from agentic_rag.pipeline.base import Answer, StageTiming
@@ -131,6 +133,10 @@ class AgenticPipeline:
         self.settings = settings
         # Chosen once per pipeline so every node in a run uses the same set.
         self.prompt_set = resolve_prompt_set(settings.agent.prompt_set, settings.data_dir)
+        # Claim-level verifier replaces the critic for the Chinese policy set.
+        self.use_verifier = settings.agent.verifier == "on" or (
+            settings.agent.verifier == "auto" and self.prompt_set == "policy-zh"
+        )
 
     async def ask(
         self, question: str, *, mode: RetrievalMode = RetrievalMode.HYBRID
@@ -257,6 +263,39 @@ class AgenticPipeline:
                 "trace": (event,),
             }
 
+        async def verify_node(state: AgentState) -> dict[str, object]:
+            context = state["context"]
+            if context is None:  # pragma: no cover - retrieve always precedes verify
+                raise RuntimeError("verify node ran before retrieve")
+            start = time.perf_counter()
+            with tracer().start_as_current_span("agent.verify") as verify_span:
+                result = await verify_draft(
+                    self.llm,
+                    state["question"],
+                    context,
+                    state["draft"],
+                    round_no=state["revision_count"],
+                    model=settings.agent.verifier_model,
+                    max_tokens=settings.agent.verifier_max_tokens,
+                    prompt_version=settings.agent.verifier_prompt_version,
+                )
+                critique = result.to_critique()
+                verify_span.set_attribute("agent.verdict", critique.verdict.value)
+                verify_span.set_attribute("agent.claims", len(result.checks))
+                verify_span.set_attribute("agent.claims_failing", len(result.failing))
+                verify_span.set_attribute("agent.coverage_complete", result.coverage_complete)
+                set_usage_attributes(verify_span, result.usage)
+            event = TraceEvent(
+                node="verify", seconds=time.perf_counter() - start, payload=result.to_json()
+            )
+            return {
+                "critique": critique,
+                "critiques": (critique,),
+                "verifications": (result,),
+                "usage": result.usage,
+                "trace": (event,),
+            }
+
         async def critic_node(state: AgentState) -> dict[str, object]:
             if state["draft_refusal"]:
                 with tracer().start_as_current_span("agent.critic") as critic_span:
@@ -265,6 +304,8 @@ class AgenticPipeline:
                 critique = Critique(verdict=CriticVerdict.PASS)
                 event = TraceEvent(node="critic", seconds=0.0, payload={"skipped": "refusal draft"})
                 return {"critique": critique, "critiques": (critique,), "trace": (event,)}
+            if self.use_verifier:
+                return await verify_node(state)
             context = state["context"]
             if context is None:  # pragma: no cover - retrieve always precedes critic
                 raise RuntimeError("critic node ran before retrieve")
@@ -310,7 +351,11 @@ class AgenticPipeline:
             retrieve=retrieve_node,
             synthesize=synthesize_node,
             critic=critic_node,
-            max_revisions=settings.agent.max_revisions,
+            max_revisions=(
+                settings.agent.verify_max_revisions
+                if self.use_verifier
+                else settings.agent.max_revisions
+            ),
         )
         # ainvoke's declared return is dict[str, Any]; the channels are AgentState's
         final = cast(AgentState, await graph.ainvoke(initial_state(question)))
@@ -320,13 +365,48 @@ class AgenticPipeline:
         if plan is None or context is None:  # pragma: no cover - graph always runs all nodes
             raise RuntimeError("graph finished without plan/context")
 
-        citation_result = resolve_citations(final["draft"], context.chunks)
+        draft_text = final["draft"]
+        refusal = final["draft_refusal"]
         critiques = final["critiques"]
         caveat = bool(critiques) and critiques[-1].verdict is CriticVerdict.REVISE
+        trace = final["trace"]
+        verifications = final["verifications"]
+        pruned: tuple[int, ...] = ()
+        verification_refusal = False
+        if self.use_verifier and verifications and not refusal:
+            # The last round always judged the final draft (refusal drafts
+            # skip verification). Claims that still fail are deleted; if no
+            # supported claim is left, the answer becomes a refusal.
+            last = verifications[-1]
+            pruned = tuple(c.claim_id for c in last.failing)
+            kept_claims = [c for c in last.checks if c.kind == "claim" and c.passed]
+            if pruned:
+                draft_text = prune_claims(draft_text, last.spans, set(pruned))
+            if not kept_claims:
+                verification_refusal = True
+                refusal = True
+                draft_text = VERIFICATION_REFUSAL_TEXT
+            # Coverage cannot be fixed by deletion: ship with a caveat.
+            caveat = not last.coverage_complete
+            trace = (
+                *trace,
+                TraceEvent(
+                    node="prune",
+                    seconds=0.0,
+                    payload={
+                        "pruned_claim_ids": list(pruned),
+                        "verification_refusal": verification_refusal,
+                        "coverage_complete": last.coverage_complete,
+                        "answer": draft_text,
+                    },
+                ),
+            )
+
+        citation_result = resolve_citations(draft_text, context.chunks)
 
         # One StageTiming per node, summed across loop iterations
         node_seconds: dict[str, float] = {}
-        for event in final["trace"]:
+        for event in trace:
             node_seconds[event.node] = node_seconds.get(event.node, 0.0) + event.seconds
         timings = [StageTiming(stage, seconds) for stage, seconds in node_seconds.items()]
 
@@ -336,7 +416,7 @@ class AgenticPipeline:
             context=context.chunks,
             usage=final["usage"],
             timings=timings,
-            refusal=final["draft_refusal"],
+            refusal=refusal,
             invalid_citations=citation_result.invalid_markers,
         )
         return AgentAnswer(
@@ -345,5 +425,8 @@ class AgenticPipeline:
             revisions=final["revision_count"],
             critiques=critiques,
             caveat=caveat,
-            trace=final["trace"],
+            trace=trace,
+            verifications=verifications,
+            pruned_claim_ids=pruned,
+            verification_refusal=verification_refusal,
         )

@@ -5,7 +5,7 @@ modules stay inside command bodies to keep CLI startup fast."""
 from __future__ import annotations
 
 import asyncio
-from typing import TYPE_CHECKING, cast
+from typing import TYPE_CHECKING, Any, cast
 
 import typer
 
@@ -19,6 +19,31 @@ app = typer.Typer(
     help="Provider-agnostic agentic RAG reference system.",
     no_args_is_help=True,
 )
+
+
+def _refusal_prefix(settings: Any) -> str:
+    """Refusal lead-in in the corpus language (policy-zh: Chinese)."""
+    from agentic_rag.agent.prompt_sets import resolve_prompt_set
+
+    prompt_set = resolve_prompt_set(settings.agent.prompt_set, settings.data_dir)
+    return "知识库中未找到答案。" if prompt_set == "policy-zh" else "Not found in corpus."
+
+
+def _verify_line(agent: Any) -> str:
+    """One-line summary of claim verification, e.g. per round supported/total."""
+    rounds = []
+    for v in agent.verifications:
+        claims = [c for c in v.checks if c.kind == "claim"]
+        ok = sum(1 for c in claims if c.verdict == "supported")
+        errors = sorted({c.error_type for c in claims if c.error_type})
+        cover = "" if v.coverage_complete else ", coverage incomplete"
+        rounds.append(
+            f"round {v.round_no}: {ok}/{len(claims)} supported{cover}"
+            + (f" ({', '.join(errors)})" if errors else "")
+        )
+    pruned = f" | pruned {list(agent.pruned_claim_ids)}" if agent.pruned_claim_ids else ""
+    refused = " | refused: nothing verified" if agent.verification_refusal else ""
+    return "[verify " + " ; ".join(rounds) + pruned + refused + "]"
 
 
 def _check_role(role: str) -> None:
@@ -123,6 +148,7 @@ def ask(
 
     settings = get_settings()
     setup_tracing(settings)
+    refusal_prefix = _refusal_prefix(settings)
 
     if stream and json_out:
         raise typer.BadParameter("--stream and --json are mutually exclusive.")
@@ -287,6 +313,12 @@ def ask(
             "revisions": agent_meta_obj.revisions,
             "caveat": agent_meta_obj.caveat,
         }
+        if agent_meta_obj.verifications:
+            agent_meta["verification"] = {
+                "rounds": [v.to_json() for v in agent_meta_obj.verifications],
+                "pruned_claim_ids": list(agent_meta_obj.pruned_claim_ids),
+                "verification_refusal": agent_meta_obj.verification_refusal,
+            }
         if json_out:
             record = _record(answer, request_id=request_id, guardrails=guardrails_data)
             record["pipeline"] = "agentic"
@@ -300,7 +332,7 @@ def ask(
         if answer.refusal_reason in ("input_pii", "input_injection", "output_pii"):
             typer.secho(answer.text, fg="yellow")
         elif answer.refusal:
-            msg = "Not found in corpus." + (f" {answer.text}" if answer.text else "")
+            msg = refusal_prefix + (f" {answer.text}" if answer.text else "")
             typer.secho(msg, fg="yellow")
         else:
             typer.echo(answer.text)
@@ -323,6 +355,8 @@ def ask(
             f"{agent_meta_obj.revisions} revisions]"
         )
         typer.secho(plan_msg, fg="bright_black", err=True)
+        if agent_meta_obj.verifications:
+            typer.secho(_verify_line(agent_meta_obj), fg="bright_black", err=True)
         if trace:
             typer.echo(json.dumps(trace_to_json(agent_meta_obj.trace), indent=2))
 
@@ -356,7 +390,7 @@ def ask(
                 if final.refusal_reason in ("input_pii", "input_injection", "output_pii"):
                     typer.secho(final.text, fg="yellow")
                 elif final.refusal:
-                    typer.secho("Not found in corpus.", fg="yellow")
+                    typer.secho(refusal_prefix, fg="yellow")
                 if output_acted:
                     typer.secho(
                         "guardrails: output guardrail acted after streaming; "
@@ -376,7 +410,7 @@ def ask(
                 if final is None:
                     return
                 if final.refusal:
-                    typer.secho("Not found in corpus.", fg="yellow")
+                    typer.secho(refusal_prefix, fg="yellow")
 
             _footer(final)
         else:
@@ -404,7 +438,7 @@ def ask(
             if answer.refusal_reason in ("input_pii", "input_injection", "output_pii"):
                 typer.secho(answer.text, fg="yellow")
             elif answer.refusal:
-                msg = "Not found in corpus." + (f" {answer.text}" if answer.text else "")
+                msg = refusal_prefix + (f" {answer.text}" if answer.text else "")
                 typer.secho(msg, fg="yellow")
             else:
                 typer.echo(answer.text)
@@ -712,6 +746,9 @@ def stats(
     by: str = typer.Option("provider", help="Group by: provider|model|day|source|pipeline."),
     since: str | None = typer.Option(None, help="Filter to ts >= YYYY-MM-DD (optional)."),
     stages: bool = typer.Option(False, "--stages", help="Also show per-stage latency table."),
+    claims: bool = typer.Option(
+        False, "--claims", help="Also show claim-verification counts by verdict and error type."
+    ),
     json_out: bool = typer.Option(False, "--json", help="Emit JSON instead of markdown."),
 ) -> None:
     """Display aggregated metrics from the SQLite ledger."""
@@ -737,11 +774,13 @@ def stats(
 
     summary_rows = store.summary(since=since, group=by)
     stage_rows = store.stage_summary(since=since) if stages else []
+    claim_rows = store.claim_summary(since=since) if claims else []
 
     if json_out:
         output = {
             "summary": summary_rows,
             "stages": stage_rows if stages else None,
+            "claims": claim_rows if claims else None,
         }
         typer.echo(json.dumps(output, indent=2))
     else:
@@ -749,3 +788,6 @@ def stats(
         if stages:
             typer.echo()
             typer.echo(store.format_stages(stage_rows))
+        if claims:
+            typer.echo()
+            typer.echo(store.format_claims(claim_rows))

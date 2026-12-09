@@ -51,7 +51,7 @@ from agentic_rag.guardrails.pii import PIIScanner
 from agentic_rag.guardrails.policy import apply_policy, load_policy
 from agentic_rag.guardrails.refusal import render_refusal
 from agentic_rag.observability import set_usage_attributes, tracer
-from agentic_rag.observability.metrics import RequestMetric, metrics_store_for
+from agentic_rag.observability.metrics import RequestMetric, claim_rows, metrics_store_for
 from agentic_rag.pipeline.base import Answer, CitedChunk, StageTiming
 from agentic_rag.pipeline.pipeline import RAGPipeline
 from agentic_rag.providers.base import Usage
@@ -348,7 +348,12 @@ class GuardedPipeline:
                 # Output not blocked: use redacted text
                 final_text = output_verdict.text
                 refusal = answer.refusal
-                refusal_reason = RefusalReason.OUT_OF_CORPUS.value if answer.refusal else None
+                if not answer.refusal:
+                    refusal_reason = None
+                elif agent_meta is not None and agent_meta.verification_refusal:
+                    refusal_reason = RefusalReason.UNVERIFIED.value
+                else:
+                    refusal_reason = RefusalReason.OUT_OF_CORPUS.value
                 final_citations = answer.citations
 
             # Build final answer
@@ -431,6 +436,10 @@ class GuardedPipeline:
                         refusal_reason=final_answer.refusal_reason,
                     )
                     self.metrics.record(metric)
+                    if agent_out is not None and agent_out.verifications:
+                        self.metrics.record_claims(
+                            claim_rows(agent_out, request_id=request_id, source=self.source, ts=ts)
+                        )
                 except Exception as exc:
                     print(
                         f"metrics record failed: {exc}",
