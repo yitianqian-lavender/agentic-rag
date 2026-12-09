@@ -1,7 +1,6 @@
 """The agent graph with the public MCP server: clause references are fetched
 with get_policy_clause and pinned first; everything else falls back."""
 
-
 from __future__ import annotations
 
 import asyncio
@@ -81,3 +80,14 @@ def test_question_without_reference_uses_planner(server: StrictMCPServer) -> Non
     assert "clause_lookup" not in _planner(result)
     assert _planner_llm_called(llm)
     assert {c["tool"] for c in calls} == {"search_public_policy"}
+
+
+def test_clauses_from_two_documents_are_both_pinned(server: StrictMCPServer) -> None:
+    result, _, calls = ask(server, "《数据二十条》第（四）条和《实施规范》第二十一条有什么关系？")
+    clause_calls = [c["arguments"] for c in calls if c["tool"] == "get_policy_clause"]
+    assert clause_calls == [
+        {"doc": "数据二十条", "clause": "第（四）条"},
+        {"doc": "实施规范", "clause": "第二十一条"},
+    ]
+    first_two = [(c.chunk.doc_id, c.chunk.clause) for c in result.answer.context[:2]]
+    assert first_two == [("zh-data20", "（四）"), ("zh-public-data-authop", "第二十一条")]

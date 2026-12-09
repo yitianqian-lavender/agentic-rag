@@ -1,6 +1,5 @@
 """Clause-reference recognition: which questions go straight to get_policy_clause."""
 
-
 from __future__ import annotations
 
 import json
@@ -39,6 +38,11 @@ def refs(question: str) -> tuple[bool, list[tuple[str, str]]]:
          [("实施规范", "第十七条"), ("实施规范", "第十八条")]),
         ("《实施规范》第十七条、第十八条以及第十九条",
          [("实施规范", "第十七条"), ("实施规范", "第十八条"), ("实施规范", "第十九条")]),
+        # across documents: each clause goes to the document written before it
+        ("《数据二十条》第（四）条和《实施规范》第二十一条有什么关系",
+         [("数据二十条", "第（四）条"), ("实施规范", "第二十一条")]),
+        ("《数据二十条》第（四）条和第（五）条，以及《实施规范》第二十一条",
+         [("数据二十条", "第（四）条"), ("数据二十条", "第（五）条"), ("实施规范", "第二十一条")]),
         ("实施规范第十七条和数据二十条第（八）条有什么关系",
          [("实施规范", "第十七条"), ("数据二十条", "第（八）条")]),
         # unknown title inside 书名号 still yields a reference (the tool says not found)

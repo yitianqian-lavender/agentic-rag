@@ -1,7 +1,6 @@
 """The public MCP server through a real MCP client (in-memory transport):
 tool schemas, argument validation, structured errors, and no leakage."""
 
-
 from __future__ import annotations
 
 import asyncio
