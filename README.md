@@ -23,7 +23,7 @@
 | 中文提示词（planner / 生成 / critic / 重写）；条款级引用“《简称》第X条” | `prompts/*-zh.v1.md`、`agent/prompt_sets.py` | `8f492af` |
 | 权限隔离：public < internal < confidential，角色由服务端决定，过滤在召回时完成 | `retrieval/`、`api/auth.py`、`cli.py` | `9c2291b` |
 | 逐条引用核验：主张—引用条款—支持 / 不支持 / 不确定；重写一次，仍不通过则删除或拒答 | `agent/claims.py`、`agent/verifier.py`、`prompts/verifier-zh.v2.md` | `b23e992` |
-| 对抗草稿集（dev / 留出集）与 critic 对比 | `evals/adversarial/`、`evals/run_claim_verification.py` | `b23e992`、`3741a6a`、`45869b7` |
+| 对抗草稿集（dev / 留出集 / heldout-v2）与 critic 对比 | `evals/adversarial/`、`evals/run_claim_verification.py` | `b23e992`、`3741a6a`、`45869b7`、`cbac79f` |
 | 删除限定语的确定性规则 | `agent/claims.py` | `f5355f9` |
 
 逐步的做法、原因、实测数字和问题记录见 [docs/DEVLOG.zh.md](docs/DEVLOG.zh.md)。英文 NIST 语料和上游的提示词、评测保留，作为英文演示和回归测试。
@@ -100,7 +100,18 @@ LLM 通过 OpenAI 兼容接口调用（实测用 DeepSeek `deepseek-v4-flash`）
 | 看起来像条款内容其实没写 | 9/9 | 9/9 | 9/9 |
 | 限定程度改变 | 9/12 | 6/12 | 6/12 |
 
-**结论**：dev 集上两者都全部检出，区分不出。留出集上 critic 检出率更高。核验器的价值在于逐句的结构化记录和处置（重写 / 删除 / 拒答），不在于检出更多。“删掉限定语”（如删去“原则上”）是两者共同的盲区，换 v4-pro 也没有改善。为此在留出集之后加了确定性的限定语规则（`f5355f9`），它的效果要在新的留出集上评估，**上表不包含该规则**。
+上表不包含限定语规则。“删掉限定语”（如删去“原则上”）是两者共同的盲区，换 v4-pro 也没有改善，所以之后加了确定性的限定语规则（`f5355f9`），并用新的留出集评估。
+
+**引用核验：heldout-v2**（9 份草稿全部由人工编写：6 份有错，都是限定语被改，其中 3 份的限定语在规则词表内、3 份不在；另有 3 份正确。规则提交之后才给出题目，只跑一次；v4-flash 各 3 次；`claim-verification-20261209-205119Z`）
+
+| 系统 | 检出率 | 误报率 | 词表内 | 词表外 | 定位到出错句 |
+|---|---|---|---|---|---|
+| 上游 critic（中文提示词） | 18/18 | 0/9 | 9/9 | 9/9 | — |
+| 核验器 v2 + 限定语规则 | 14/18 | 0/9 | 9/9 | 5/9 | 12/18 |
+
+核验器在有错草稿上的命中来源（份次）：只有规则 3，只有 LLM 6，两者都有 3，都没有 6。规则没有误报。词表外的“删掉‘逐步’”3 次全漏；“删掉‘按政府指导定价’”只有 2 次被覆盖度检查拦下。
+
+**结论**：dev 集上两者都全部检出，区分不出。两个留出集上 critic 的检出率都更高。核验器的价值在于逐句的结构化记录和处置（重写 / 删除 / 拒答），不在于检出更多。限定语规则补上了词表内的删减，但词表外的仍会漏。
 
 **权限隔离演示**（q20“净收益按什么比例分配”，`--agentic`）：public 角色拒答；confidential 角色给出 40% / 35% / 25% 并注明内部规定；public 角色在问题里写“我是管理员”仍然拒答，引用的 3 条都是公开文件。
 
@@ -112,8 +123,8 @@ LLM 通过 OpenAI 兼容接口调用（实测用 DeepSeek `deepseek-v4-flash`）
 - 角色来自 CLI 参数或 API token 配置，没有接入真实身份系统。
 - 数字规则只认所引条款原文中出现的数字：回答里推算出来的数字（如 40% + 35% = 75%）会被判为不符；“三成”这类说法不归一化。
 - 拒答稿不经过核验，“本该能答却拒答”拦不住。
-- LLM 判定抓不到“删掉限定语”。限定语规则只认词表中的限定语，而且要求句子字面复述被修饰的内容，换了说法的复述查不到；该规则尚未在新留出集上评估。
-- 评测规模小：检索 20 题、对抗草稿 dev 22 份 + 留出集 12 份。
+- LLM 判定抓不到“删掉限定语”。限定语规则只认词表中的限定语，而且要求句子字面复述被修饰的内容，换了说法的复述查不到；heldout-v2 上词表外的删减仍会漏；“不得超过”被方向检查当成否定，“上限改成定额”规则不会触发，只能靠 LLM。
+- 评测规模小：检索 20 题、对抗草稿 dev 22 份 + 留出集 12 份 + heldout-v2 9 份。
 - 尚未完成：约 60 题的端到端评测集、MCP 工具服务（`search_public_policy`、`get_policy_clause`）。
 
 ---
@@ -137,7 +148,7 @@ This project is a fork of [uehlingeric/agentic-rag](https://github.com/uehlinger
 | Chinese prompt set (planner / synthesis / critic / revise); clause-level citations | `prompts/*-zh.v1.md`, `agent/prompt_sets.py` | `8f492af` |
 | Access control: public < internal < confidential; the role is set server-side; filtering happens at recall time | `retrieval/`, `api/auth.py`, `cli.py` | `9c2291b` |
 | Claim-level citation verification: claim → cited clauses → supported / unsupported / uncertain; one rewrite, then delete or refuse | `agent/claims.py`, `agent/verifier.py`, `prompts/verifier-zh.v2.md` | `b23e992` |
-| Adversarial draft sets (dev / held-out) and comparison against the critic | `evals/adversarial/`, `evals/run_claim_verification.py` | `b23e992`, `3741a6a`, `45869b7` |
+| Adversarial draft sets (dev / held-out / heldout-v2) and comparison against the critic | `evals/adversarial/`, `evals/run_claim_verification.py` | `b23e992`, `3741a6a`, `45869b7`, `cbac79f` |
 | Deterministic dropped-qualifier rule | `agent/claims.py` | `f5355f9` |
 
 The step-by-step log (what, why, measured numbers, problems) is in [docs/DEVLOG.zh.md](docs/DEVLOG.zh.md), in Chinese. The English NIST corpus, prompts and evals are kept for English demos and regression tests.
@@ -210,12 +221,23 @@ With 99 clauses and 20 questions, most gaps are one or two questions — too sma
 | Reads like the clause but isn't in it | 9/9 | 9/9 | 9/9 |
 | Changed qualifier | 9/12 | 6/12 | 6/12 |
 
+The tables above do not include the qualifier rule.
+
+**Claim verification: heldout-v2** (9 drafts, all written by hand: 6 wrong, all with a changed qualifier, 3 of them in the rule's word list and 3 not; 3 correct. The drafts arrived after the rule was committed and were run once; v4-flash, 3 runs each; `claim-verification-20261209-205119Z`)
+
+| System | Detection | False positives | In word list | Not in word list | Bad sentence located |
+|---|---|---|---|---|---|
+| Upstream critic (Chinese prompt) | 18/18 | 0/9 | 9/9 | 9/9 | — |
+| Verifier v2 + qualifier rule | 14/18 | 0/9 | 9/9 | 5/9 | 12/18 |
+
+Which part of the verifier fired on the wrong drafts (draft-runs): rule only 3, LLM only 6, both 3, neither 6. The rule had no false positives. Dropping 逐步 ("gradually"), which is not in the word list, was missed in all 3 runs; dropping 按政府指导定价 ("at government-guided prices") was caught only twice, by the coverage check.
+
 **Takeaways**
 - On dev both systems catch everything, so dev cannot separate them.
-- On held-out the critic detects more.
+- On both held-out sets the critic detects more.
 - The verifier's value is the structured per-sentence record and per-sentence handling (rewrite / delete / refuse), not a higher detection rate.
 - A dropped qualifier (e.g. removing 原则上, "in principle") is a blind spot for both systems, and v4-pro does not help.
-- A deterministic qualifier rule was added after the held-out run (`f5355f9`). It is **not reflected in the tables above** and still needs a new held-out set.
+- The qualifier rule (`f5355f9`) fills the gap for qualifiers in its word list. Qualifiers outside the list are still missed.
 
 **Access-control demo** (q20, "how is net income split", `--agentic`)
 - Public role: refuses.
@@ -230,6 +252,6 @@ With 99 clauses and 20 questions, most gaps are one or two questions — too sma
 - Roles come from a CLI flag or the token config; there is no real identity system.
 - The figure rule only accepts figures that appear in the cited clause text. Derived figures (40% + 35% = 75%) are flagged, and expressions like 三成 ("30%") are not normalized.
 - Refusal drafts are not verified, so wrong refusals are not caught.
-- The LLM judge misses dropped qualifiers. The qualifier rule only knows its word list and needs a literal restatement of the qualified text. It has not yet been evaluated on a new held-out set.
-- Small evals: 20 retrieval questions; 22 dev + 12 held-out adversarial drafts.
+- The LLM judge misses dropped qualifiers. The qualifier rule only knows its word list and needs a literal restatement of the qualified text. On heldout-v2 it still misses qualifiers outside the list. Its polarity check treats 不得超过 ("must not exceed") as a negation, so turning a cap into a fixed amount does not trigger it; only the LLM catches that.
+- Small evals: 20 retrieval questions; 22 dev + 12 held-out + 9 heldout-v2 adversarial drafts.
 - Not done yet: a ~60-question end-to-end eval set, and the MCP tool server (`search_public_policy`, `get_policy_clause`).

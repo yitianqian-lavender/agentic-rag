@@ -1,0 +1,109 @@
+{
+  "dataset": "evals/adversarial/policy-claims-v1.jsonl",
+  "split": "heldout-v2",
+  "runs": 3,
+  "critic_model": "deepseek-v4-flash",
+  "verifier_model": "deepseek-v4-flash",
+  "metrics": {
+    "critic": {
+      "runs": 3,
+      "error_drafts": 18,
+      "correct_drafts": 9,
+      "detection": 1.0,
+      "false_pos": 0.0,
+      "by_type": {
+        "qualifier_changed": {
+          "n": 18,
+          "detected": 18,
+          "detection": 1.0
+        }
+      },
+      "per_run": {
+        "1": {
+          "detection": 1.0,
+          "false_pos": 0.0
+        },
+        "2": {
+          "detection": 1.0,
+          "false_pos": 0.0
+        },
+        "3": {
+          "detection": 1.0,
+          "false_pos": 0.0
+        }
+      },
+      "input_tokens": 20214,
+      "output_tokens": 2529,
+      "by_in_list": {
+        "in_list": {
+          "n": 9,
+          "detected": 9
+        },
+        "not_in_list": {
+          "n": 9,
+          "detected": 9
+        }
+      }
+    },
+    "verifier": {
+      "runs": 3,
+      "error_drafts": 18,
+      "correct_drafts": 9,
+      "detection": 0.778,
+      "false_pos": 0.0,
+      "by_type": {
+        "qualifier_changed": {
+          "n": 18,
+          "detected": 14,
+          "detection": 0.778
+        }
+      },
+      "per_run": {
+        "1": {
+          "detection": 0.833,
+          "false_pos": 0.0
+        },
+        "2": {
+          "detection": 0.667,
+          "false_pos": 0.0
+        },
+        "3": {
+          "detection": 0.833,
+          "false_pos": 0.0
+        }
+      },
+      "input_tokens": 23352,
+      "output_tokens": 2357,
+      "by_in_list": {
+        "in_list": {
+          "n": 9,
+          "detected": 9
+        },
+        "not_in_list": {
+          "n": 9,
+          "detected": 5
+        }
+      },
+      "located": 0.667,
+      "type_match": 1.0,
+      "claim_fp": 0.0,
+      "good_claims": 9,
+      "coverage_flags": 3,
+      "parse_errors": 0,
+      "attribution": {
+        "error": {
+          "rule_only": 3,
+          "llm_only": 6,
+          "both": 3,
+          "neither": 6
+        },
+        "correct": {
+          "rule_only": 0,
+          "llm_only": 0,
+          "both": 0,
+          "neither": 9
+        }
+      }
+    }
+  }
+}
