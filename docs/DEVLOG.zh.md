@@ -83,7 +83,7 @@
   - **局限**：这 5 题初稿全部直接通过，critic 是否过松尚未系统检验。critic 与生成用的是同一模型。→ 第 6 节用对抗草稿测检出率。
 - 测试共 772 个，全部通过。
 
-## 5. 权限隔离（`COMMIT_PENDING`）
+## 5. 权限隔离（`9c2291b`）
 
 - **做法**：三级 `public < internal < confidential`，角色只由服务端决定。
   - CLI：`ask` / `search` 加 `--role`，默认 `public`，非法取值直接报错。
