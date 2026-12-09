@@ -223,6 +223,7 @@ def test_rows_keep_upstream_format_and_add_policy_metadata(tmp_path: Path) -> No
     assert row["section_id"] == row["clause"] == "第二条"
     assert row["section_ids"] == ["第二条"]
     assert row["heading"] == "测试 第二条"
+    assert row["short_title"] == "测试"
     assert row["access_level"] == "internal"
     assert row["simulated"] is True
     assert row["source_url"] == "https://example.gov.cn/a"

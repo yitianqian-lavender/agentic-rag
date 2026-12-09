@@ -168,6 +168,7 @@ def ask(
                     "section_id": c.chunk.section_id,
                     "heading": c.chunk.heading,
                     "page_start": c.chunk.page_start,
+                    "label": c.chunk.citation_label,
                 }
                 for c in answer.citations
             ],
@@ -224,9 +225,7 @@ def ask(
         if answer.citations:
             typer.echo()
             for c in answer.citations:
-                typer.echo(
-                    f"[{c.marker}] {c.chunk.doc_id} §{c.chunk.section_id} (p.{c.chunk.page_start})"
-                )
+                typer.echo(f"[{c.marker}] {c.chunk.citation_label}")
         if answer.invalid_citations:
             typer.secho(
                 f"warning: stripped invalid citation markers {answer.invalid_citations}",
@@ -466,7 +465,8 @@ def search(
         for r in results:
             typer.echo(
                 f"{r.rank:>2}. [{r.score:.4f}] {r.chunk.doc_id}:{r.chunk.section_id} "
-                f"(p.{r.chunk.page_start}) {r.chunk.heading[:60]}"
+                + ("" if r.chunk.clause is not None else f"(p.{r.chunk.page_start}) ")
+                + r.chunk.heading[:60]
             )
             typer.secho(f"    {r.chunk.text[:160]}", fg="bright_black")
 

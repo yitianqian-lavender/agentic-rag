@@ -1,7 +1,7 @@
 ---
 doc_id: zh-public-data-authop
 title: 公共数据资源授权运营实施规范（试行）
-short_title: 公共数据授权运营实施规范
+short_title: 实施规范
 issuer: 国家发展改革委 国家数据局
 doc_number: 发改数据规〔2025〕27号
 issued_date: "2025-01-08"

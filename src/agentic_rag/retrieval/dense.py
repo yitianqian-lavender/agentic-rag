@@ -108,6 +108,10 @@ class DenseIndex:
             "page_end": [c.page_end for c in chunks],
             "token_count": [c.token_count for c in chunks],
             "text": [c.text for c in chunks],
+            # Clause metadata (None for NIST); see ChunkRecord.
+            "title": pa.array([c.title for c in chunks], type=pa.string()),
+            "short_title": pa.array([c.short_title for c in chunks], type=pa.string()),
+            "clause": pa.array([c.clause for c in chunks], type=pa.string()),
         }
         id_map_table = pa.table(id_map_dict)
         id_map_path = index_dir / "id_map.parquet"
@@ -223,6 +227,9 @@ class DenseIndex:
                 page_end=int(row["page_end"][0].as_py()),
                 token_count=int(row["token_count"][0].as_py()),
                 text=row["text"][0].as_py(),
+                title=_optional_str(row, "title"),
+                short_title=_optional_str(row, "short_title"),
+                clause=_optional_str(row, "clause"),
             )
 
             scored_chunks.append(
@@ -245,3 +252,11 @@ class DenseIndex:
     def manifest(self) -> DenseManifest:
         """Index metadata."""
         return self._manifest
+
+
+def _optional_str(row: pa.Table, column: str) -> str | None:
+    """Read an optional string column; indexes built before it existed lack it."""
+    if column not in row.column_names:
+        return None
+    value = row[column][0].as_py()
+    return None if value is None else str(value)

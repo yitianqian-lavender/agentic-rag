@@ -11,6 +11,7 @@ from __future__ import annotations
 import json
 from dataclasses import dataclass
 
+from agentic_rag.agent.prompt_sets import prompt_name
 from agentic_rag.agent.state import CriticIssue, CriticVerdict, Critique, IssueKind
 from agentic_rag.pipeline.context import BuiltContext
 from agentic_rag.prompts import load_prompt
@@ -97,6 +98,7 @@ async def critique_draft(
     model: str | None = None,
     max_tokens: int = 1024,
     prompt_version: int | None = None,
+    prompt_set: str = "nist",
     max_parse_retries: int = 2,
 ) -> CritiqueResult:
     """Critique a draft answer for revision guidance.
@@ -109,6 +111,7 @@ async def critique_draft(
         model: Optional model override (None uses provider default).
         max_tokens: Maximum tokens for the model response.
         prompt_version: Optional prompt version pin (None uses latest).
+        prompt_set: ``nist`` (English) or ``policy-zh`` (see ``prompt_sets``).
         max_parse_retries: Maximum JSON repair attempts before fail-open.
 
     Returns:
@@ -116,7 +119,7 @@ async def critique_draft(
         prompt_id, fallback flag (True if parse failed on all attempts), and raw
         last reply for tracing.
     """
-    prompt = load_prompt("critic", version=prompt_version)
+    prompt = load_prompt(prompt_name("critic", prompt_set), version=prompt_version)
     rendered = prompt.render(question=question, context=context.text, draft=draft)
     messages: list[Message] = [Message(role=Role.USER, content=rendered)]
     usage = Usage.zero()

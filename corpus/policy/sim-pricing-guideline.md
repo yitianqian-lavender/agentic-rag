@@ -1,7 +1,7 @@
 ---
 doc_id: sim-pricing-guideline
 title: 星河数据集团数据产品定价与收益分配内部指引（模拟）
-short_title: 定价与收益分配内部指引（模拟）
+short_title: 星河集团定价与收益分配指引（模拟）
 issuer: 星河数据集团（虚构机构）
 doc_number: 星河数财〔2025〕7号（模拟）
 issued_date: "2025-06-20"

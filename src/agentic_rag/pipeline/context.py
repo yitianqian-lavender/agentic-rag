@@ -108,10 +108,16 @@ def build_context(
         sanitized_text = _neutralize_tags(chunk.text)
 
         # Build the source attribute with sanitized values
-        source = (
-            f"{_attr(chunk.doc_id)} §{_attr(chunk.section_id)} — "
-            f"{_attr(chunk.heading)} (p.{chunk.page_start})"
-        )
+        if chunk.clause is not None:
+            # Clause corpora: "《简称》第X条", the form the answer text should
+            # use; there are no pages to show. The reference list uses the
+            # full title (citation_label).
+            source = _attr(chunk.inline_label)
+        else:
+            source = (
+                f"{_attr(chunk.doc_id)} §{_attr(chunk.section_id)} — "
+                f"{_attr(chunk.heading)} (p.{chunk.page_start})"
+            )
 
         # Format the excerpt with XML-style delimiters
         excerpt = f'<excerpt id={marker} source="{source}">\n{sanitized_text}\n</excerpt>\n'

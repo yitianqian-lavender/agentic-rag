@@ -10,7 +10,7 @@ from __future__ import annotations
 
 from functools import lru_cache
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal
 
 from dotenv import load_dotenv
 from pydantic import BaseModel, Field
@@ -100,6 +100,9 @@ class AgentSettings(BaseModel):
 
     max_revisions: int = 2
     max_sub_queries: int = 4
+    # Prompt set: "nist" (English originals) or "policy-zh" (Chinese policy
+    # prompts). None = detect from {data_dir}/corpus/manifest.json.
+    prompt_set: Literal["nist", "policy-zh"] | None = None
     planner_prompt_version: int | None = None
     critic_prompt_version: int | None = None
     synthesis_prompt_version: int | None = None

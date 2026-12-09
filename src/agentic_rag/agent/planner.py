@@ -13,6 +13,7 @@ from __future__ import annotations
 import json
 from dataclasses import dataclass
 
+from agentic_rag.agent.prompt_sets import prompt_name
 from agentic_rag.agent.state import Plan, PlanKind
 from agentic_rag.prompts import load_prompt
 from agentic_rag.providers.base import LLMProvider, Message, Role, Usage
@@ -39,6 +40,7 @@ async def plan_query(
     max_sub_queries: int = 4,
     max_tokens: int = 512,
     prompt_version: int | None = None,
+    prompt_set: str = "nist",
 ) -> PlanResult:
     """Classify question as DIRECT or decompose into MULTI_HOP sub-queries.
 
@@ -49,12 +51,13 @@ async def plan_query(
         max_sub_queries: Maximum number of sub-queries to keep (2..max).
         max_tokens: Max tokens for the model response.
         prompt_version: Prompt version pin; None uses latest.
+        prompt_set: ``nist`` (English) or ``policy-zh`` (see ``prompt_sets``).
 
     Returns:
         PlanResult with the plan, usage, and parse status. On any parse failure,
         falls back to Plan(DIRECT, (question,)) with fallback=True.
     """
-    prompt = load_prompt("planner", version=prompt_version)
+    prompt = load_prompt(prompt_name("planner", prompt_set), version=prompt_version)
     rendered = prompt.render(question=question)
     messages = [Message(role=Role.USER, content=rendered)]
 

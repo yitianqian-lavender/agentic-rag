@@ -10,6 +10,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
+from agentic_rag.agent.prompt_sets import prompt_name
 from agentic_rag.agent.state import Critique
 from agentic_rag.pipeline.base import scrub_sentinel
 from agentic_rag.pipeline.context import BuiltContext
@@ -45,6 +46,7 @@ async def synthesize_draft(
     model: str | None = None,
     max_tokens: int = 1024,
     prompt_version: int | None = None,
+    prompt_set: str = "nist",
 ) -> DraftResult:
     """Generate or revise a draft answer from context.
 
@@ -66,6 +68,8 @@ async def synthesize_draft(
         max_tokens: Maximum output tokens.
         prompt_version: Agent-synthesis prompt version pin; agent-revise is
             loaded latest (not independently pinned).
+        prompt_set: ``nist`` (English) or ``policy-zh``; selects both the
+            synthesis and the revise prompt.
 
     Returns:
         DraftResult with text, refusal/trailing_sentinel flags, usage, and
@@ -80,7 +84,9 @@ async def synthesize_draft(
         raise ValueError("prior_draft and critique must both be None or both be provided")
 
     # Load and render agent-synthesis prompt
-    synthesis_prompt = load_prompt("agent-synthesis", version=prompt_version)
+    synthesis_prompt = load_prompt(
+        prompt_name("agent-synthesis", prompt_set), version=prompt_version
+    )
     synthesis_text = synthesis_prompt.render(context=context.text, question=question)
 
     # Prepare messages based on pass type
@@ -98,7 +104,7 @@ async def synthesize_draft(
         issues_text = "\n".join(issue_lines)
 
         # Load revise prompt and render it
-        revise_prompt = load_prompt("agent-revise")
+        revise_prompt = load_prompt(prompt_name("agent-revise", prompt_set))
         revise_text = revise_prompt.render(issues=issues_text)
 
         messages = [

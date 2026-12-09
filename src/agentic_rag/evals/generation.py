@@ -185,7 +185,10 @@ async def run_config(
     from agentic_rag.prompts import load_prompt
 
     if cfg.pipeline == "agentic":
-        synthesis_prompt = load_prompt("agent-synthesis", version=None)
+        from agentic_rag.agent.prompt_sets import prompt_name, resolve_prompt_set
+
+        prompt_set = resolve_prompt_set(cfg_settings.agent.prompt_set, cfg_settings.data_dir)
+        synthesis_prompt = load_prompt(prompt_name("agent-synthesis", prompt_set), version=None)
     else:
         synthesis_prompt = load_prompt("synthesis", version=None)
     synthesis_prompt_id = synthesis_prompt.id

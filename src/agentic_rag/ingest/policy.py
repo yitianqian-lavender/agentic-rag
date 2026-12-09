@@ -299,6 +299,7 @@ def build_chunk_rows(doc: PolicyDoc) -> list[dict[str, Any]]:
                 # --- policy metadata ---
                 "lang": "zh",
                 "title": m.title,
+                "short_title": m.short_title,
                 "issuer": m.issuer,
                 "doc_number": m.doc_number,
                 "issued_date": m.issued_date,

@@ -9,6 +9,7 @@ types — never on index internals.
 from __future__ import annotations
 
 import json
+import re
 from dataclasses import dataclass, field
 from enum import StrEnum
 from pathlib import Path
@@ -39,6 +40,12 @@ class ChunkRecord:
     page_end: int
     token_count: int
     text: str
+    # Set only for clause-structured corpora (Chinese policy): citations render
+    # as "《文件名》第X条" with no page. NIST chunks leave them None and
+    # serialize exactly as before.
+    title: str | None = None
+    short_title: str | None = None
+    clause: str | None = None
 
     @classmethod
     def from_json(cls, row: dict[str, Any]) -> ChunkRecord:
@@ -54,10 +61,13 @@ class ChunkRecord:
             page_end=row["page_end"],
             token_count=row["token_count"],
             text=row["text"],
+            title=row.get("title"),
+            short_title=row.get("short_title"),
+            clause=row.get("clause"),
         )
 
     def to_json(self) -> dict[str, Any]:
-        return {
+        row: dict[str, Any] = {
             "chunk_id": self.chunk_id,
             "doc_id": self.doc_id,
             "section_id": self.section_id,
@@ -69,6 +79,57 @@ class ChunkRecord:
             "token_count": self.token_count,
             "text": self.text,
         }
+        # Only clause chunks carry these, so NIST rows stay byte-identical.
+        if self.title is not None:
+            row["title"] = self.title
+        if self.short_title is not None:
+            row["short_title"] = self.short_title
+        if self.clause is not None:
+            row["clause"] = self.clause
+        return row
+
+    @property
+    def citation_label(self) -> str:
+        """Reference-list label with the full title.
+
+        E.g. "《公共数据资源授权运营实施规范（试行）》第十七条".
+
+        Non-clause (NIST) chunks keep the upstream "doc §sec (p.N)" form.
+        """
+        if self.clause is None:
+            return f"{self.doc_id} §{self.section_id} (p.{self.page_start})"
+        return f"《{self.title or self.doc_id}》{clause_display(self.clause)}"
+
+    @property
+    def inline_label(self) -> str:
+        """In-text label: short title, e.g. "《实施规范》第十七条" / "《数据二十条》第（三）条"."""
+        if self.clause is None:
+            return self.citation_label
+        name = self.short_title or self.title or self.doc_id
+        return f"《{name}》{clause_display(self.clause)}"
+
+
+_ZH_NUMERAL = re.compile(r"^[一二三四五六七八九十百零]+$")
+
+
+_ITEM = re.compile(r"^([一二三四五六七八九十百零]*)(（[一二三四五六七八九十百零]+）)$")
+
+
+def clause_display(clause: str) -> str:
+    """Render a clause id for citations.
+
+    - ``第九条`` / ``序言`` / ``结语``: as is.
+    - ``（三）`` (numbered item): ``第（三）条``.
+    - ``二（一）`` (item numbered per section): ``第二部分第（一）条``.
+    - ``二`` (section lead-in paragraph): ``第二部分``.
+    """
+    if _ZH_NUMERAL.match(clause):
+        return f"第{clause}部分"
+    if item := _ITEM.match(clause):
+        section, number = item.groups()
+        prefix = f"第{section}部分" if section else ""
+        return f"{prefix}第{number}条"
+    return clause
 
 
 @dataclass(frozen=True, slots=True)

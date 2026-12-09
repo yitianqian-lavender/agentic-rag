@@ -31,6 +31,7 @@ from langgraph.graph.state import CompiledStateGraph
 from agentic_rag.agent.critic import critique_draft
 from agentic_rag.agent.gather import gather
 from agentic_rag.agent.planner import plan_query
+from agentic_rag.agent.prompt_sets import resolve_prompt_set
 from agentic_rag.agent.state import (
     AgentAnswer,
     AgentState,
@@ -128,6 +129,8 @@ class AgenticPipeline:
         self.reranker = reranker
         self.llm = llm
         self.settings = settings
+        # Chosen once per pipeline so every node in a run uses the same set.
+        self.prompt_set = resolve_prompt_set(settings.agent.prompt_set, settings.data_dir)
 
     async def ask(
         self, question: str, *, mode: RetrievalMode = RetrievalMode.HYBRID
@@ -148,6 +151,7 @@ class AgenticPipeline:
                     max_sub_queries=settings.agent.max_sub_queries,
                     max_tokens=settings.agent.planner_max_tokens,
                     prompt_version=settings.agent.planner_prompt_version,
+                    prompt_set=self.prompt_set,
                 )
                 plan_span.set_attribute("agent.plan.kind", result.plan.kind.value)
                 plan_span.set_attribute("agent.plan.sub_queries", len(result.plan.sub_queries))
@@ -226,6 +230,7 @@ class AgenticPipeline:
                     critique=critique if revision else None,
                     max_tokens=settings.synthesis.max_answer_tokens,
                     prompt_version=settings.agent.synthesis_prompt_version,
+                    prompt_set=self.prompt_set,
                 )
                 synthesize_span.set_attribute("agent.revision", revision_count)
                 synthesize_span.set_attribute("rag.refusal", draft.refusal)
@@ -272,6 +277,7 @@ class AgenticPipeline:
                     state["draft"],
                     max_tokens=settings.agent.critic_max_tokens,
                     prompt_version=settings.agent.critic_prompt_version,
+                    prompt_set=self.prompt_set,
                 )
                 critic_span.set_attribute("agent.verdict", result.critique.verdict.value)
                 critic_span.set_attribute("agent.issues", len(result.critique.issues))

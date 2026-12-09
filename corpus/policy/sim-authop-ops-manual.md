@@ -1,7 +1,7 @@
 ---
 doc_id: sim-authop-ops-manual
 title: 星河数据集团公共数据授权运营业务管理办法（模拟）
-short_title: 授权运营业务管理办法（模拟）
+short_title: 星河集团授权运营办法（模拟）
 issuer: 星河数据集团（虚构机构）
 doc_number: 星河数规〔2025〕3号（模拟）
 issued_date: "2025-04-15"
