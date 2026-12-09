@@ -9,22 +9,30 @@ from httpx import ASGITransport, AsyncClient
 
 from agentic_rag.api import create_app
 from agentic_rag.config import ApiSettings, Settings
-from agentic_rag.retrieval.base import ChunkRecord, RetrievalMode, ScoredChunk
+from agentic_rag.retrieval.base import ChunkRecord, RetrievalMode, ScoredChunk, access_rank
 
 
 class StubRetriever:
-    """Stub retriever returning canned chunks."""
+    """Stub retriever returning canned chunks, filtered by access like the real one."""
 
     def __init__(self, chunks: list[ChunkRecord]) -> None:
         self.chunks = chunks
+        self.roles_seen: list[str] = []
 
     async def retrieve(
-        self, query: str, *, mode: RetrievalMode = RetrievalMode.HYBRID, top_k: int = 10
+        self,
+        query: str,
+        *,
+        mode: RetrievalMode = RetrievalMode.HYBRID,
+        top_k: int = 10,
+        max_access: str = "public",
     ) -> list[ScoredChunk]:
-        """Return first top_k chunks as scored results."""
+        """Return the first top_k chunks visible at ``max_access``."""
+        self.roles_seen.append(max_access)
+        visible = [c for c in self.chunks if c.access_rank <= access_rank(max_access)]
         return [
             ScoredChunk(chunk=chunk, score=0.9 - (i * 0.01), rank=i + 1)
-            for i, chunk in enumerate(self.chunks[:top_k])
+            for i, chunk in enumerate(visible[:top_k])
         ]
 
 

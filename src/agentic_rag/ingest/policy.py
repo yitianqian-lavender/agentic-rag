@@ -33,12 +33,11 @@ from typing import Any, Literal
 import yaml
 
 from agentic_rag import tokens
+from agentic_rag.retrieval.base import ACCESS_LEVELS, AccessLevel
 
 ClauseStyle = Literal["article", "item_global", "item_per_section"]
-AccessLevel = Literal["public", "internal", "confidential"]
 
 CLAUSE_STYLES: tuple[str, ...] = ("article", "item_global", "item_per_section")
-ACCESS_LEVELS: tuple[str, ...] = ("public", "internal", "confidential")
 
 _NUM = "一二三四五六七八九十百零"
 _CHAPTER_RE = re.compile(rf"^(第[{_NUM}]+章)\s*(.*)$")

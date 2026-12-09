@@ -67,7 +67,12 @@ class StubRetriever:
         self.retrieve_calls: list[tuple[str, str, int]] = []
 
     async def retrieve(
-        self, query: str, *, mode: RetrievalMode = RetrievalMode.HYBRID, top_k: int = 10
+        self,
+        query: str,
+        *,
+        mode: RetrievalMode = RetrievalMode.HYBRID,
+        top_k: int = 10,
+        max_access: str = "public",
     ) -> list[ScoredChunk]:
         self.retrieve_calls.append((query, mode.value, top_k))
         return self.pools.get((query, mode.value), [])

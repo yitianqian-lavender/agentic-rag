@@ -423,7 +423,7 @@ class TestRunEval:
             self.rankings = rankings
 
         async def retrieve(
-            self, query: str, *, mode: RetrievalMode, top_k: int
+            self, query: str, *, mode: RetrievalMode, top_k: int, max_access: str = "public"
         ) -> list[ScoredChunk]:
             """Return pre-canned ranking for (query, mode)."""
             key = (query, mode.value)

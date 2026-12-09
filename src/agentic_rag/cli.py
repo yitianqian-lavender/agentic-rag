@@ -21,6 +21,13 @@ app = typer.Typer(
 )
 
 
+def _check_role(role: str) -> None:
+    from agentic_rag.retrieval.base import ACCESS_LEVELS
+
+    if role not in ACCESS_LEVELS:
+        raise typer.BadParameter(f"--role must be one of {', '.join(ACCESS_LEVELS)}; got {role!r}")
+
+
 @app.callback()
 def main(
     version: bool = typer.Option(False, "--version", help="Show version and exit."),
@@ -95,6 +102,12 @@ def ask(
         "--no-guardrails",
         help="Bypass guardrails and audit logging (benchmarking escape hatch).",
     ),
+    role: str = typer.Option(
+        "public",
+        "--role",
+        help="Access role: public|internal|confidential. Decided by whoever runs the "
+        "command, never read from the question.",
+    ),
 ) -> None:
     """Answer a question from the corpus with inline citations."""
     import json
@@ -117,6 +130,7 @@ def ask(
         raise typer.BadParameter("--trace requires --agentic (only the graph is traceable).")
     if agentic and stream:
         raise typer.BadParameter("--agentic does not stream (the critic gates the final answer).")
+    _check_role(role)
 
     llm = get_llm_provider(provider or settings.provider, settings)
 
@@ -137,12 +151,13 @@ def ask(
             f"Unknown rerank mode: {rerank_mode}. Valid options: none|llm|cross-encoder."
         )
 
+    # Every pipeline below gets the role-scoped view, never the raw retriever.
     retriever = Retriever.load(
         settings.data_dir / "index",
         get_embedding_provider(settings.embedding.provider, settings),
         rrf_k=settings.retrieval.rrf_k,
         candidate_pool=settings.retrieval.candidate_pool,
-    )
+    ).for_role(role)
     pipeline = RAGPipeline(retriever, reranker, llm, settings)
     retrieval_mode = RetrievalMode(mode)
 
@@ -154,6 +169,7 @@ def ask(
     ) -> dict[str, object]:
         record = {
             "question": question,
+            "role": role,
             "provider": llm.name,
             "mode": retrieval_mode.value,
             "rerank": reranker.name,
@@ -235,6 +251,7 @@ def ask(
         timings = " | ".join(f"{t.stage} {t.seconds:.2f}s" for t in answer.timings)
         typer.secho(f"[{timings}]", fg="bright_black", err=True)
         typer.secho(_usage_line(llm.name, answer.usage), fg="bright_black", err=True)
+        typer.secho(f"[role {role}]", fg="bright_black", err=True)
 
     async def _run_agentic() -> None:
         from agentic_rag.agent.graph import AgenticPipeline
@@ -444,6 +461,12 @@ def search(
     query: str = typer.Argument(..., help="Search query."),
     mode: str = typer.Option("hybrid", help="Retrieval mode: bm25|dense|hybrid."),
     top_k: int = typer.Option(None, "--top-k", help="Number of results."),
+    role: str = typer.Option(
+        "public",
+        "--role",
+        help="Access role: public|internal|confidential. Decided by whoever runs the "
+        "command, never read from the question.",
+    ),
 ) -> None:
     """Search the indexed corpus and print ranked chunks."""
     from agentic_rag.config import get_settings
@@ -451,6 +474,7 @@ def search(
     from agentic_rag.retrieval.base import RetrievalMode
     from agentic_rag.retrieval.retriever import Retriever
 
+    _check_role(role)
     settings = get_settings()
     retriever = Retriever.load(
         settings.data_dir / "index",
@@ -459,9 +483,10 @@ def search(
         candidate_pool=settings.retrieval.candidate_pool,
     )
     k = top_k if top_k is not None else settings.retrieval.top_k
+    scoped = retriever.for_role(role)
 
     async def _run() -> None:
-        results = await retriever.retrieve(query, mode=RetrievalMode(mode), top_k=k)
+        results = await scoped.retrieve(query, mode=RetrievalMode(mode), top_k=k)
         for r in results:
             typer.echo(
                 f"{r.rank:>2}. [{r.score:.4f}] {r.chunk.doc_id}:{r.chunk.section_id} "

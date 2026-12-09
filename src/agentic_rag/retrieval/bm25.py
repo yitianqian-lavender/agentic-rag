@@ -13,7 +13,7 @@ import sqlite3
 from collections.abc import Sequence
 from pathlib import Path
 
-from agentic_rag.retrieval.base import ChunkRecord, ScoredChunk
+from agentic_rag.retrieval.base import AccessLevel, ChunkRecord, ScoredChunk, access_rank
 from agentic_rag.retrieval.zh_tokenize import query_terms_zh, segment_for_index
 
 
@@ -34,6 +34,14 @@ class BM25Index:
             raise FileNotFoundError(msg)
         self._db_path = db_path
         self._conn = sqlite3.connect(str(db_path))
+        columns = {row[1] for row in self._conn.execute("PRAGMA table_info(chunks)")}
+        if "access_rank" not in columns:
+            self._conn.close()
+            msg = (
+                f"BM25 index at {db_path} predates access control (no access_rank "
+                "column); rerun `agentic-rag index`."
+            )
+            raise RuntimeError(msg)
 
     @classmethod
     def build(cls, chunks: Sequence[ChunkRecord], db_path: Path) -> BM25Index:
@@ -61,7 +69,8 @@ class BM25Index:
                 """
                 CREATE TABLE chunks (
                     rowid INTEGER PRIMARY KEY,
-                    json TEXT NOT NULL
+                    json TEXT NOT NULL,
+                    access_rank INTEGER NOT NULL
                 )
                 """
             )
@@ -78,8 +87,8 @@ class BM25Index:
             for idx, chunk in enumerate(chunks, start=1):
                 chunk_json = json.dumps(chunk.to_json())
                 conn.execute(
-                    "INSERT INTO chunks (rowid, json) VALUES (?, ?)",
-                    (idx, chunk_json),
+                    "INSERT INTO chunks (rowid, json, access_rank) VALUES (?, ?, ?)",
+                    (idx, chunk_json, chunk.access_rank),
                 )
                 conn.execute(
                     """
@@ -95,12 +104,20 @@ class BM25Index:
 
         return cls(db_path)
 
-    def search(self, query: str, top_k: int = 10) -> list[ScoredChunk]:
+    def search(
+        self, query: str, top_k: int = 10, *, max_access: AccessLevel = "public"
+    ) -> list[ScoredChunk]:
         """Search the index for chunks matching the query.
+
+        Access control is part of the SQL: rows above ``max_access`` are
+        excluded in the same statement that ranks and LIMITs, so ``top_k``
+        is always filled from permitted chunks (never "top_k, then filter").
 
         Args:
             query: User query string.
             top_k: Maximum number of results to return.
+            max_access: Highest access level the caller may see. Defaults to
+                ``public`` so a caller that forgets to pass a role fails closed.
 
         Returns:
             List of ScoredChunk objects ranked by BM25 score.
@@ -114,11 +131,11 @@ class BM25Index:
             SELECT c.rowid, c.json, bm25(chunks_fts) as bm25_score
             FROM chunks_fts
             JOIN chunks c ON chunks_fts.rowid = c.rowid
-            WHERE chunks_fts MATCH ?
+            WHERE chunks_fts MATCH ? AND c.access_rank <= ?
             ORDER BY bm25_score ASC, c.rowid ASC
             LIMIT ?
             """,
-            (fts5_query, top_k),
+            (fts5_query, access_rank(max_access), top_k),
         )
 
         results = []

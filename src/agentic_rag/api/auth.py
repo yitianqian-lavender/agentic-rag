@@ -7,23 +7,28 @@ inseparable, which keeps injected test settings authoritative.
 
 from __future__ import annotations
 
-from collections.abc import Awaitable, Callable
+from collections.abc import Awaitable, Callable, Mapping
 from hmac import compare_digest
 from typing import Annotated
 
 from fastapi import Header, HTTPException
 
 
-def bearer_auth(expected_token: str) -> Callable[..., Awaitable[str]]:
-    """Build a FastAPI dependency that requires ``Bearer <expected_token>``.
+def bearer_auth(token_roles: Mapping[str, str]) -> Callable[..., Awaitable[str]]:
+    """Build a FastAPI dependency that requires ``Bearer <token>`` and returns its role.
+
+    Every configured token is compared with ``hmac.compare_digest`` (constant
+    time per comparison) and the loop never exits early, so response timing
+    does not reveal which token, or how much of one, matched.
 
     Args:
-        expected_token: The static API token requests must present.
+        token_roles: Accepted tokens mapped to their access role (server config).
 
     Returns:
-        Async dependency returning the token, or raising 401 with a
+        Async dependency returning the caller's role, or raising 401 with a
         ``WWW-Authenticate: Bearer`` header on missing/malformed/wrong auth.
     """
+    entries = [(token.encode(), role) for token, role in token_roles.items()]
 
     async def verify_token(
         authorization: Annotated[str | None, Header()] = None,
@@ -40,10 +45,13 @@ def bearer_auth(expected_token: str) -> Callable[..., Awaitable[str]]:
         if len(parts) != 2 or parts[0].lower() != "bearer":
             raise unauthorized("Invalid authorization header format")
 
-        # compare_digest prevents timing attacks on the token comparison
-        if not compare_digest(parts[1], expected_token):
+        presented = parts[1].encode()
+        role: str | None = None
+        for token, token_role in entries:
+            if compare_digest(presented, token):
+                role = token_role
+        if role is None:
             raise unauthorized("Invalid token")
-
-        return parts[1]
+        return role
 
     return verify_token

@@ -184,6 +184,9 @@ def test_front_matter_required() -> None:
     ("override", "message"),
     [
         ({"access_level": "secret"}, "access_level"),
+        ({"access_level": "confidental"}, "access_level"),  # typo must not pass
+        ({"access_level": None}, "access_level"),  # missing must not default to public
+        ({"access_level": ""}, "access_level"),
         ({"clause_style": "paragraph"}, "clause_style"),
         ({"title": ""}, "title"),
     ],
@@ -336,3 +339,15 @@ def test_real_clauses_fit_chunk_budget() -> None:
     for rows in _docs().values():
         for row in rows:
             assert 0 < int(str(row["token_count"])) <= 512, row["section_id"]
+
+
+def test_ingest_with_misspelled_level_writes_nothing(tmp_path: Path) -> None:
+    """Fail closed at ingest: one bad document aborts the run before any output."""
+    src = tmp_path / "src"
+    src.mkdir()
+    _write_doc(src, "doc-a", ARTICLE_BODY)
+    _write_doc(src, "doc-b", ARTICLE_BODY, access_level="confidental")
+    data_dir = tmp_path / "data"
+    with pytest.raises(ValueError, match="confidental"):
+        run_policy_ingest(src, data_dir, force=False)
+    assert not (data_dir / "corpus" / "chunks.jsonl").exists()

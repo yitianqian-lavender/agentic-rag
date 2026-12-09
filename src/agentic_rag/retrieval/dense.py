@@ -17,7 +17,14 @@ import numpy as np
 import pyarrow as pa
 import pyarrow.parquet as pq
 
-from agentic_rag.retrieval.base import ChunkRecord, ScoredChunk
+from agentic_rag.retrieval.base import (
+    ACCESS_RANK,
+    AccessLevel,
+    AccessLevelError,
+    ChunkRecord,
+    ScoredChunk,
+    access_rank,
+)
 from agentic_rag.retrieval.embed import EmbeddingMatrix, corpus_fingerprint, query_prefix
 
 if TYPE_CHECKING:
@@ -56,6 +63,15 @@ class DenseIndex:
         self._index = index
         self._id_map = id_map
         self._manifest = manifest
+        # Access control: validate every row's level once (fail closed), then
+        # precompute, per role, the row ids that role may see. Search passes
+        # them to FAISS as an IDSelector, so filtering happens inside the
+        # nearest-neighbour search rather than on its top_k.
+        ranks = _row_access_ranks(id_map)
+        self._allowed: dict[str, np.ndarray] = {
+            level: np.flatnonzero(ranks <= rank).astype(np.int64)
+            for level, rank in ACCESS_RANK.items()
+        }
 
     @classmethod
     def build(
@@ -112,6 +128,7 @@ class DenseIndex:
             "title": pa.array([c.title for c in chunks], type=pa.string()),
             "short_title": pa.array([c.short_title for c in chunks], type=pa.string()),
             "clause": pa.array([c.clause for c in chunks], type=pa.string()),
+            "access_level": pa.array([c.access_level for c in chunks], type=pa.string()),
         }
         id_map_table = pa.table(id_map_dict)
         id_map_path = index_dir / "id_map.parquet"
@@ -182,7 +199,12 @@ class DenseIndex:
         return cls(faiss_index, id_map, manifest)
 
     async def search(
-        self, query: str, embedder: EmbeddingProvider, top_k: int = 10
+        self,
+        query: str,
+        embedder: EmbeddingProvider,
+        top_k: int = 10,
+        *,
+        max_access: AccessLevel = "public",
     ) -> list[ScoredChunk]:
         """Search the index with a text query.
 
@@ -190,6 +212,9 @@ class DenseIndex:
             query: Query text.
             embedder: EmbeddingProvider instance.
             top_k: Number of results to return.
+            max_access: Highest access level the caller may see (default
+                ``public``: fail closed). Rows above it are excluded inside
+                the FAISS search via an IDSelector.
 
         Returns:
             List of ScoredChunk results, ranked by cosine similarity (1-based).
@@ -204,8 +229,20 @@ class DenseIndex:
         norm = np.linalg.norm(query_vector, axis=1, keepdims=True)
         query_vector = query_vector / norm if norm[0, 0] > 0 else query_vector
 
-        # Search FAISS
-        distances, indices = self._index.search(query_vector, top_k)
+        # Search FAISS, restricted to the rows this role may see.
+        access_rank(max_access)  # raises ValueError on an unknown role
+        allowed = self._allowed[max_access]
+        if allowed.size == 0:
+            return []
+        if allowed.size == self._index.ntotal:
+            distances, indices = self._index.search(query_vector, top_k)
+        else:
+            # Keep the selector referenced for the whole call: SWIG does not
+            # tie its lifetime to `params`.
+            selector = faiss.IDSelectorBatch(allowed)
+            params = faiss.SearchParameters()
+            params.sel = selector
+            distances, indices = self._index.search(query_vector, top_k, params=params)
 
         # Convert to ScoredChunk
         scored_chunks: list[ScoredChunk] = []
@@ -230,6 +267,7 @@ class DenseIndex:
                 title=_optional_str(row, "title"),
                 short_title=_optional_str(row, "short_title"),
                 clause=_optional_str(row, "clause"),
+                access_level=_optional_str(row, "access_level"),
             )
 
             scored_chunks.append(
@@ -260,3 +298,29 @@ def _optional_str(row: pa.Table, column: str) -> str | None:
         return None
     value = row[column][0].as_py()
     return None if value is None else str(value)
+
+
+def _row_access_ranks(id_map: pa.Table) -> np.ndarray:
+    """Access rank per row, enforcing the same rule as ``ChunkRecord``.
+
+    Clause (policy) rows must carry a valid ``access_level``; rows without a
+    clause (NIST) may omit it and count as public. Indexes built before these
+    columns existed have neither column: all rows are NIST-style public.
+    """
+    n = id_map.num_rows
+    names = id_map.column_names
+    clauses = id_map["clause"].to_pylist() if "clause" in names else [None] * n
+    levels = id_map["access_level"].to_pylist() if "access_level" in names else [None] * n
+    chunk_ids = id_map["chunk_id"].to_pylist()
+    ranks = np.zeros(n, dtype=np.int64)
+    for i, (clause, level) in enumerate(zip(clauses, levels, strict=True)):
+        if level is None:
+            if clause is not None:
+                msg = f"dense id_map row {chunk_ids[i]} has no access_level; rebuild the index"
+                raise AccessLevelError(msg)
+            continue
+        if level not in ACCESS_RANK:
+            msg = f"dense id_map row {chunk_ids[i]} has invalid access_level {level!r}"
+            raise AccessLevelError(msg)
+        ranks[i] = ACCESS_RANK[level]
+    return ranks

@@ -42,6 +42,7 @@ POLICY = ChunkRecord(
     title="公共数据资源授权运营实施规范（试行）",
     short_title="实施规范",
     clause="第十七条",
+    access_level="public",
 )
 
 NIST_KEYS = [
@@ -137,7 +138,8 @@ async def test_dense_roundtrip(tmp_path: Path) -> None:
 async def test_dense_loads_index_built_before_clause_columns(tmp_path: Path) -> None:
     _build_dense(tmp_path)
     id_map = tmp_path / "id_map.parquet"
-    pq.write_table(pq.read_table(id_map).drop_columns(["title", "short_title", "clause"]), id_map)
+    legacy = ["title", "short_title", "clause", "access_level"]
+    pq.write_table(pq.read_table(id_map).drop_columns(legacy), id_map)
     results = await DenseIndex.load(tmp_path).search("q", _Embedder(), top_k=1)
     assert results[0].chunk.clause is None
     assert results[0].chunk.chunk_id == POLICY.chunk_id

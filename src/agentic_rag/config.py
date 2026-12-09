@@ -188,6 +188,25 @@ class ApiSettings(BaseModel):
 
     token: str | None = None
     rate_limit: str = "60/minute"
+    # Access control (server-side only). `token_role` is the role of the
+    # single `token`; `role_tokens` maps further tokens to roles, e.g.
+    # AGENTIC_RAG_API__ROLE_TOKENS='{"tok-a": "internal"}'. A request's role
+    # comes solely from which token it presented; the request body has no
+    # role field. Default role is the least privileged one.
+    token_role: Literal["public", "internal", "confidential"] = "public"
+    role_tokens: dict[str, Literal["public", "internal", "confidential"]] = Field(
+        default_factory=dict
+    )
+
+    def token_roles(self) -> dict[str, str]:
+        """All accepted tokens with their roles; raises on conflicting entries."""
+        roles: dict[str, str] = dict(self.role_tokens)
+        if self.token is not None:
+            if self.token in roles and roles[self.token] != self.token_role:
+                msg = "api.token also appears in api.role_tokens with a different role"
+                raise ValueError(msg)
+            roles[self.token] = self.token_role
+        return roles
 
 
 class Settings(BaseSettings):

@@ -22,9 +22,15 @@ import math
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, cast
 
-from agentic_rag.retrieval.base import ChunkRecord, RetrievalMode, ScoredChunk
+from agentic_rag.retrieval.base import (
+    ACCESS_LEVELS,
+    AccessLevel,
+    ChunkRecord,
+    RetrievalMode,
+    ScoredChunk,
+)
 
 if TYPE_CHECKING:
     from agentic_rag.retrieval.retriever import Retriever
@@ -54,6 +60,9 @@ class GoldenExample:
     difficulty: str
     type: str
     held_out: bool = False
+    # Role the question is asked with (policy golden set). Retrieval runs at
+    # this level; rows without it (NIST) are public.
+    min_access: str = "public"
 
 
 def load_golden(path: Path) -> list[GoldenExample]:
@@ -104,6 +113,7 @@ def load_golden(path: Path) -> list[GoldenExample]:
                         difficulty=row["difficulty"],
                         type=row["type"],
                         held_out=bool(row.get("held_out", False)),
+                        min_access=_valid_access(row.get("min_access", "public"), line_no),
                     )
                 )
             except (json.JSONDecodeError, KeyError, TypeError) as e:
@@ -111,6 +121,13 @@ def load_golden(path: Path) -> list[GoldenExample]:
                 raise ValueError(msg) from e
 
     return examples
+
+
+def _valid_access(level: object, line_no: int) -> str:
+    if level not in ACCESS_LEVELS:
+        msg = f"Line {line_no}: min_access must be one of {ACCESS_LEVELS}, got {level!r}"
+        raise ValueError(msg)
+    return str(level)
 
 
 def covers(chunk: ChunkRecord, citation: Citation) -> bool:
@@ -270,7 +287,12 @@ async def run_eval(
         }
 
         for example in answerable:
-            ranking = await retriever.retrieve(example.question, mode=mode, top_k=top_k)
+            ranking = await retriever.retrieve(
+                example.question,
+                mode=mode,
+                top_k=top_k,
+                max_access=cast("AccessLevel", example.min_access),
+            )
             metrics = evaluate_ranking(example.source_citations, ranking)
             per_query[example.id] = metrics
 

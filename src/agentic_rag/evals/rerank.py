@@ -20,7 +20,7 @@ Aggregation: macro-average over answerable examples only (type != "unanswerable"
 from __future__ import annotations
 
 import time
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, cast
 
 from agentic_rag.evals.retrieval import (
     EvalReport,
@@ -29,7 +29,7 @@ from agentic_rag.evals.retrieval import (
     evaluate_ranking,
 )
 from agentic_rag.providers.base import Usage
-from agentic_rag.retrieval.base import RetrievalMode
+from agentic_rag.retrieval.base import AccessLevel, RetrievalMode
 
 if TYPE_CHECKING:
     from agentic_rag.rerank.base import Reranker
@@ -100,7 +100,12 @@ async def run_rerank_eval(
 
         for example in answerable:
             # Retrieve candidate pool once
-            candidates = await retriever.retrieve(example.question, mode=mode, top_k=pool)
+            candidates = await retriever.retrieve(
+                example.question,
+                mode=mode,
+                top_k=pool,
+                max_access=cast("AccessLevel", example.min_access),
+            )
 
             # Baseline: retrieval order cut to top_k
             baseline_ranking = candidates[:top_k]

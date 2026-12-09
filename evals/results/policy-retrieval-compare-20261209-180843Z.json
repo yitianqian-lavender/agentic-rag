@@ -1,0 +1,764 @@
+{
+  "dataset": "evals/golden/policy-zh-v1.jsonl",
+  "top_k": 20,
+  "embedding_model": "bge-m3",
+  "corpus_fingerprint": "faa588fb94ed92aa031b89061ba6ab37d38e69c378f66ec57b4b2d4357b899ab",
+  "rrf_k": 60,
+  "candidate_pool": 50,
+  "summary": {
+    "bm25-bigram": {
+      "all": {
+        "n": 20,
+        "recall@5": 0.975,
+        "hit@5": 1.0,
+        "mrr": 0.9099999999999999
+      },
+      "lookup": {
+        "n": 9,
+        "recall@5": 1.0,
+        "hit@5": 1.0,
+        "mrr": 0.9444444444444444
+      },
+      "paraphrase": {
+        "n": 9,
+        "recall@5": 1.0,
+        "hit@5": 1.0,
+        "mrr": 0.8555555555555556
+      },
+      "multi_doc": {
+        "n": 2,
+        "recall@5": 0.75,
+        "hit@5": 1.0,
+        "mrr": 1.0
+      }
+    },
+    "bm25-jieba": {
+      "all": {
+        "n": 20,
+        "recall@5": 0.925,
+        "hit@5": 0.95,
+        "mrr": 0.8821428571428571
+      },
+      "lookup": {
+        "n": 9,
+        "recall@5": 1.0,
+        "hit@5": 1.0,
+        "mrr": 0.9444444444444444
+      },
+      "paraphrase": {
+        "n": 9,
+        "recall@5": 0.8888888888888888,
+        "hit@5": 0.8888888888888888,
+        "mrr": 0.7936507936507937
+      },
+      "multi_doc": {
+        "n": 2,
+        "recall@5": 0.75,
+        "hit@5": 1.0,
+        "mrr": 1.0
+      }
+    },
+    "dense": {
+      "all": {
+        "n": 20,
+        "recall@5": 0.9,
+        "hit@5": 0.9,
+        "mrr": 0.8772222222222222
+      },
+      "lookup": {
+        "n": 9,
+        "recall@5": 0.8888888888888888,
+        "hit@5": 0.8888888888888888,
+        "mrr": 0.8999999999999999
+      },
+      "paraphrase": {
+        "n": 9,
+        "recall@5": 0.8888888888888888,
+        "hit@5": 0.8888888888888888,
+        "mrr": 0.8271604938271605
+      },
+      "multi_doc": {
+        "n": 2,
+        "recall@5": 1.0,
+        "hit@5": 1.0,
+        "mrr": 1.0
+      }
+    },
+    "hybrid": {
+      "all": {
+        "n": 20,
+        "recall@5": 0.975,
+        "hit@5": 1.0,
+        "mrr": 0.9166666666666666
+      },
+      "lookup": {
+        "n": 9,
+        "recall@5": 1.0,
+        "hit@5": 1.0,
+        "mrr": 0.9444444444444444
+      },
+      "paraphrase": {
+        "n": 9,
+        "recall@5": 1.0,
+        "hit@5": 1.0,
+        "mrr": 0.8703703703703703
+      },
+      "multi_doc": {
+        "n": 2,
+        "recall@5": 0.75,
+        "hit@5": 1.0,
+        "mrr": 1.0
+      }
+    }
+  },
+  "per_query": {
+    "bm25-bigram": {
+      "zh-q01": {
+        "recall@5": 1.0,
+        "recall@10": 1.0,
+        "recall@20": 1.0,
+        "precision@5": 0.2,
+        "mrr": 1.0,
+        "ndcg@10": 1.0
+      },
+      "zh-q02": {
+        "recall@5": 1.0,
+        "recall@10": 1.0,
+        "recall@20": 1.0,
+        "precision@5": 0.2,
+        "mrr": 1.0,
+        "ndcg@10": 1.0
+      },
+      "zh-q03": {
+        "recall@5": 1.0,
+        "recall@10": 1.0,
+        "recall@20": 1.0,
+        "precision@5": 0.2,
+        "mrr": 1.0,
+        "ndcg@10": 1.0
+      },
+      "zh-q04": {
+        "recall@5": 1.0,
+        "recall@10": 1.0,
+        "recall@20": 1.0,
+        "precision@5": 0.2,
+        "mrr": 1.0,
+        "ndcg@10": 1.0
+      },
+      "zh-q05": {
+        "recall@5": 1.0,
+        "recall@10": 1.0,
+        "recall@20": 1.0,
+        "precision@5": 0.2,
+        "mrr": 1.0,
+        "ndcg@10": 1.0
+      },
+      "zh-q06": {
+        "recall@5": 1.0,
+        "recall@10": 1.0,
+        "recall@20": 1.0,
+        "precision@5": 0.2,
+        "mrr": 0.2,
+        "ndcg@10": 0.38685280723454163
+      },
+      "zh-q07": {
+        "recall@5": 1.0,
+        "recall@10": 1.0,
+        "recall@20": 1.0,
+        "precision@5": 0.2,
+        "mrr": 1.0,
+        "ndcg@10": 1.0
+      },
+      "zh-q08": {
+        "recall@5": 1.0,
+        "recall@10": 1.0,
+        "recall@20": 1.0,
+        "precision@5": 0.2,
+        "mrr": 0.5,
+        "ndcg@10": 0.6309297535714575
+      },
+      "zh-q09": {
+        "recall@5": 1.0,
+        "recall@10": 1.0,
+        "recall@20": 1.0,
+        "precision@5": 0.2,
+        "mrr": 1.0,
+        "ndcg@10": 1.0
+      },
+      "zh-q10": {
+        "recall@5": 1.0,
+        "recall@10": 1.0,
+        "recall@20": 1.0,
+        "precision@5": 0.2,
+        "mrr": 1.0,
+        "ndcg@10": 1.0
+      },
+      "zh-q11": {
+        "recall@5": 1.0,
+        "recall@10": 1.0,
+        "recall@20": 1.0,
+        "precision@5": 0.2,
+        "mrr": 0.5,
+        "ndcg@10": 0.6309297535714575
+      },
+      "zh-q12": {
+        "recall@5": 1.0,
+        "recall@10": 1.0,
+        "recall@20": 1.0,
+        "precision@5": 0.2,
+        "mrr": 1.0,
+        "ndcg@10": 1.0
+      },
+      "zh-q13": {
+        "recall@5": 1.0,
+        "recall@10": 1.0,
+        "recall@20": 1.0,
+        "precision@5": 0.2,
+        "mrr": 1.0,
+        "ndcg@10": 1.0
+      },
+      "zh-q14": {
+        "recall@5": 1.0,
+        "recall@10": 1.0,
+        "recall@20": 1.0,
+        "precision@5": 0.2,
+        "mrr": 1.0,
+        "ndcg@10": 1.0
+      },
+      "zh-q15": {
+        "recall@5": 1.0,
+        "recall@10": 1.0,
+        "recall@20": 1.0,
+        "precision@5": 0.2,
+        "mrr": 1.0,
+        "ndcg@10": 1.0
+      },
+      "zh-q16": {
+        "recall@5": 1.0,
+        "recall@10": 1.0,
+        "recall@20": 1.0,
+        "precision@5": 0.2,
+        "mrr": 1.0,
+        "ndcg@10": 1.0
+      },
+      "zh-q17": {
+        "recall@5": 1.0,
+        "recall@10": 1.0,
+        "recall@20": 1.0,
+        "precision@5": 0.4,
+        "mrr": 1.0,
+        "ndcg@10": 1.0
+      },
+      "zh-q18": {
+        "recall@5": 0.5,
+        "recall@10": 0.5,
+        "recall@20": 1.0,
+        "precision@5": 0.2,
+        "mrr": 1.0,
+        "ndcg@10": 0.6131471927654584
+      },
+      "zh-q19": {
+        "recall@5": 1.0,
+        "recall@10": 1.0,
+        "recall@20": 1.0,
+        "precision@5": 0.2,
+        "mrr": 1.0,
+        "ndcg@10": 1.0
+      },
+      "zh-q20": {
+        "recall@5": 1.0,
+        "recall@10": 1.0,
+        "recall@20": 1.0,
+        "precision@5": 0.2,
+        "mrr": 1.0,
+        "ndcg@10": 1.0
+      }
+    },
+    "bm25-jieba": {
+      "zh-q01": {
+        "recall@5": 1.0,
+        "recall@10": 1.0,
+        "recall@20": 1.0,
+        "precision@5": 0.2,
+        "mrr": 1.0,
+        "ndcg@10": 1.0
+      },
+      "zh-q02": {
+        "recall@5": 1.0,
+        "recall@10": 1.0,
+        "recall@20": 1.0,
+        "precision@5": 0.2,
+        "mrr": 0.5,
+        "ndcg@10": 0.6309297535714575
+      },
+      "zh-q03": {
+        "recall@5": 1.0,
+        "recall@10": 1.0,
+        "recall@20": 1.0,
+        "precision@5": 0.2,
+        "mrr": 1.0,
+        "ndcg@10": 1.0
+      },
+      "zh-q04": {
+        "recall@5": 1.0,
+        "recall@10": 1.0,
+        "recall@20": 1.0,
+        "precision@5": 0.2,
+        "mrr": 1.0,
+        "ndcg@10": 1.0
+      },
+      "zh-q05": {
+        "recall@5": 1.0,
+        "recall@10": 1.0,
+        "recall@20": 1.0,
+        "precision@5": 0.2,
+        "mrr": 1.0,
+        "ndcg@10": 1.0
+      },
+      "zh-q06": {
+        "recall@5": 1.0,
+        "recall@10": 1.0,
+        "recall@20": 1.0,
+        "precision@5": 0.2,
+        "mrr": 0.5,
+        "ndcg@10": 0.6309297535714575
+      },
+      "zh-q07": {
+        "recall@5": 1.0,
+        "recall@10": 1.0,
+        "recall@20": 1.0,
+        "precision@5": 0.2,
+        "mrr": 1.0,
+        "ndcg@10": 1.0
+      },
+      "zh-q08": {
+        "recall@5": 0.0,
+        "recall@10": 1.0,
+        "recall@20": 1.0,
+        "precision@5": 0.0,
+        "mrr": 0.14285714285714285,
+        "ndcg@10": 0.3333333333333333
+      },
+      "zh-q09": {
+        "recall@5": 1.0,
+        "recall@10": 1.0,
+        "recall@20": 1.0,
+        "precision@5": 0.2,
+        "mrr": 1.0,
+        "ndcg@10": 1.0
+      },
+      "zh-q10": {
+        "recall@5": 1.0,
+        "recall@10": 1.0,
+        "recall@20": 1.0,
+        "precision@5": 0.2,
+        "mrr": 1.0,
+        "ndcg@10": 1.0
+      },
+      "zh-q11": {
+        "recall@5": 1.0,
+        "recall@10": 1.0,
+        "recall@20": 1.0,
+        "precision@5": 0.2,
+        "mrr": 1.0,
+        "ndcg@10": 1.0
+      },
+      "zh-q12": {
+        "recall@5": 1.0,
+        "recall@10": 1.0,
+        "recall@20": 1.0,
+        "precision@5": 0.2,
+        "mrr": 1.0,
+        "ndcg@10": 1.0
+      },
+      "zh-q13": {
+        "recall@5": 1.0,
+        "recall@10": 1.0,
+        "recall@20": 1.0,
+        "precision@5": 0.2,
+        "mrr": 1.0,
+        "ndcg@10": 1.0
+      },
+      "zh-q14": {
+        "recall@5": 1.0,
+        "recall@10": 1.0,
+        "recall@20": 1.0,
+        "precision@5": 0.2,
+        "mrr": 1.0,
+        "ndcg@10": 1.0
+      },
+      "zh-q15": {
+        "recall@5": 1.0,
+        "recall@10": 1.0,
+        "recall@20": 1.0,
+        "precision@5": 0.2,
+        "mrr": 0.5,
+        "ndcg@10": 0.6309297535714575
+      },
+      "zh-q16": {
+        "recall@5": 1.0,
+        "recall@10": 1.0,
+        "recall@20": 1.0,
+        "precision@5": 0.2,
+        "mrr": 1.0,
+        "ndcg@10": 1.0
+      },
+      "zh-q17": {
+        "recall@5": 1.0,
+        "recall@10": 1.0,
+        "recall@20": 1.0,
+        "precision@5": 0.4,
+        "mrr": 1.0,
+        "ndcg@10": 1.0
+      },
+      "zh-q18": {
+        "recall@5": 0.5,
+        "recall@10": 0.5,
+        "recall@20": 1.0,
+        "precision@5": 0.2,
+        "mrr": 1.0,
+        "ndcg@10": 0.6131471927654584
+      },
+      "zh-q19": {
+        "recall@5": 1.0,
+        "recall@10": 1.0,
+        "recall@20": 1.0,
+        "precision@5": 0.2,
+        "mrr": 1.0,
+        "ndcg@10": 1.0
+      },
+      "zh-q20": {
+        "recall@5": 1.0,
+        "recall@10": 1.0,
+        "recall@20": 1.0,
+        "precision@5": 0.2,
+        "mrr": 1.0,
+        "ndcg@10": 1.0
+      }
+    },
+    "dense": {
+      "zh-q01": {
+        "recall@5": 1.0,
+        "recall@10": 1.0,
+        "recall@20": 1.0,
+        "precision@5": 0.2,
+        "mrr": 1.0,
+        "ndcg@10": 1.0
+      },
+      "zh-q02": {
+        "recall@5": 1.0,
+        "recall@10": 1.0,
+        "recall@20": 1.0,
+        "precision@5": 0.2,
+        "mrr": 1.0,
+        "ndcg@10": 1.0
+      },
+      "zh-q03": {
+        "recall@5": 0.0,
+        "recall@10": 1.0,
+        "recall@20": 1.0,
+        "precision@5": 0.0,
+        "mrr": 0.1111111111111111,
+        "ndcg@10": 0.3010299956639812
+      },
+      "zh-q04": {
+        "recall@5": 1.0,
+        "recall@10": 1.0,
+        "recall@20": 1.0,
+        "precision@5": 0.2,
+        "mrr": 1.0,
+        "ndcg@10": 1.0
+      },
+      "zh-q05": {
+        "recall@5": 1.0,
+        "recall@10": 1.0,
+        "recall@20": 1.0,
+        "precision@5": 0.2,
+        "mrr": 1.0,
+        "ndcg@10": 1.0
+      },
+      "zh-q06": {
+        "recall@5": 1.0,
+        "recall@10": 1.0,
+        "recall@20": 1.0,
+        "precision@5": 0.2,
+        "mrr": 1.0,
+        "ndcg@10": 1.0
+      },
+      "zh-q07": {
+        "recall@5": 1.0,
+        "recall@10": 1.0,
+        "recall@20": 1.0,
+        "precision@5": 0.2,
+        "mrr": 1.0,
+        "ndcg@10": 1.0
+      },
+      "zh-q08": {
+        "recall@5": 1.0,
+        "recall@10": 1.0,
+        "recall@20": 1.0,
+        "precision@5": 0.2,
+        "mrr": 1.0,
+        "ndcg@10": 1.0
+      },
+      "zh-q09": {
+        "recall@5": 1.0,
+        "recall@10": 1.0,
+        "recall@20": 1.0,
+        "precision@5": 0.2,
+        "mrr": 1.0,
+        "ndcg@10": 1.0
+      },
+      "zh-q10": {
+        "recall@5": 1.0,
+        "recall@10": 1.0,
+        "recall@20": 1.0,
+        "precision@5": 0.2,
+        "mrr": 1.0,
+        "ndcg@10": 1.0
+      },
+      "zh-q11": {
+        "recall@5": 1.0,
+        "recall@10": 1.0,
+        "recall@20": 1.0,
+        "precision@5": 0.2,
+        "mrr": 1.0,
+        "ndcg@10": 1.0
+      },
+      "zh-q12": {
+        "recall@5": 1.0,
+        "recall@10": 1.0,
+        "recall@20": 1.0,
+        "precision@5": 0.2,
+        "mrr": 0.3333333333333333,
+        "ndcg@10": 0.5
+      },
+      "zh-q13": {
+        "recall@5": 1.0,
+        "recall@10": 1.0,
+        "recall@20": 1.0,
+        "precision@5": 0.2,
+        "mrr": 1.0,
+        "ndcg@10": 1.0
+      },
+      "zh-q14": {
+        "recall@5": 0.0,
+        "recall@10": 1.0,
+        "recall@20": 1.0,
+        "precision@5": 0.0,
+        "mrr": 0.1,
+        "ndcg@10": 0.2890648263178879
+      },
+      "zh-q15": {
+        "recall@5": 1.0,
+        "recall@10": 1.0,
+        "recall@20": 1.0,
+        "precision@5": 0.2,
+        "mrr": 1.0,
+        "ndcg@10": 1.0
+      },
+      "zh-q16": {
+        "recall@5": 1.0,
+        "recall@10": 1.0,
+        "recall@20": 1.0,
+        "precision@5": 0.2,
+        "mrr": 1.0,
+        "ndcg@10": 1.0
+      },
+      "zh-q17": {
+        "recall@5": 1.0,
+        "recall@10": 1.0,
+        "recall@20": 1.0,
+        "precision@5": 0.4,
+        "mrr": 1.0,
+        "ndcg@10": 1.0
+      },
+      "zh-q18": {
+        "recall@5": 1.0,
+        "recall@10": 1.0,
+        "recall@20": 1.0,
+        "precision@5": 0.4,
+        "mrr": 1.0,
+        "ndcg@10": 1.0
+      },
+      "zh-q19": {
+        "recall@5": 1.0,
+        "recall@10": 1.0,
+        "recall@20": 1.0,
+        "precision@5": 0.2,
+        "mrr": 1.0,
+        "ndcg@10": 1.0
+      },
+      "zh-q20": {
+        "recall@5": 1.0,
+        "recall@10": 1.0,
+        "recall@20": 1.0,
+        "precision@5": 0.2,
+        "mrr": 1.0,
+        "ndcg@10": 1.0
+      }
+    },
+    "hybrid": {
+      "zh-q01": {
+        "recall@5": 1.0,
+        "recall@10": 1.0,
+        "recall@20": 1.0,
+        "precision@5": 0.2,
+        "mrr": 1.0,
+        "ndcg@10": 1.0
+      },
+      "zh-q02": {
+        "recall@5": 1.0,
+        "recall@10": 1.0,
+        "recall@20": 1.0,
+        "precision@5": 0.2,
+        "mrr": 1.0,
+        "ndcg@10": 1.0
+      },
+      "zh-q03": {
+        "recall@5": 1.0,
+        "recall@10": 1.0,
+        "recall@20": 1.0,
+        "precision@5": 0.2,
+        "mrr": 0.3333333333333333,
+        "ndcg@10": 0.5
+      },
+      "zh-q04": {
+        "recall@5": 1.0,
+        "recall@10": 1.0,
+        "recall@20": 1.0,
+        "precision@5": 0.2,
+        "mrr": 1.0,
+        "ndcg@10": 1.0
+      },
+      "zh-q05": {
+        "recall@5": 1.0,
+        "recall@10": 1.0,
+        "recall@20": 1.0,
+        "precision@5": 0.2,
+        "mrr": 1.0,
+        "ndcg@10": 1.0
+      },
+      "zh-q06": {
+        "recall@5": 1.0,
+        "recall@10": 1.0,
+        "recall@20": 1.0,
+        "precision@5": 0.2,
+        "mrr": 1.0,
+        "ndcg@10": 1.0
+      },
+      "zh-q07": {
+        "recall@5": 1.0,
+        "recall@10": 1.0,
+        "recall@20": 1.0,
+        "precision@5": 0.2,
+        "mrr": 1.0,
+        "ndcg@10": 1.0
+      },
+      "zh-q08": {
+        "recall@5": 1.0,
+        "recall@10": 1.0,
+        "recall@20": 1.0,
+        "precision@5": 0.2,
+        "mrr": 0.5,
+        "ndcg@10": 0.6309297535714575
+      },
+      "zh-q09": {
+        "recall@5": 1.0,
+        "recall@10": 1.0,
+        "recall@20": 1.0,
+        "precision@5": 0.2,
+        "mrr": 1.0,
+        "ndcg@10": 1.0
+      },
+      "zh-q10": {
+        "recall@5": 1.0,
+        "recall@10": 1.0,
+        "recall@20": 1.0,
+        "precision@5": 0.2,
+        "mrr": 1.0,
+        "ndcg@10": 1.0
+      },
+      "zh-q11": {
+        "recall@5": 1.0,
+        "recall@10": 1.0,
+        "recall@20": 1.0,
+        "precision@5": 0.2,
+        "mrr": 1.0,
+        "ndcg@10": 1.0
+      },
+      "zh-q12": {
+        "recall@5": 1.0,
+        "recall@10": 1.0,
+        "recall@20": 1.0,
+        "precision@5": 0.2,
+        "mrr": 1.0,
+        "ndcg@10": 1.0
+      },
+      "zh-q13": {
+        "recall@5": 1.0,
+        "recall@10": 1.0,
+        "recall@20": 1.0,
+        "precision@5": 0.2,
+        "mrr": 1.0,
+        "ndcg@10": 1.0
+      },
+      "zh-q14": {
+        "recall@5": 1.0,
+        "recall@10": 1.0,
+        "recall@20": 1.0,
+        "precision@5": 0.2,
+        "mrr": 0.5,
+        "ndcg@10": 0.6309297535714575
+      },
+      "zh-q15": {
+        "recall@5": 1.0,
+        "recall@10": 1.0,
+        "recall@20": 1.0,
+        "precision@5": 0.2,
+        "mrr": 1.0,
+        "ndcg@10": 1.0
+      },
+      "zh-q16": {
+        "recall@5": 1.0,
+        "recall@10": 1.0,
+        "recall@20": 1.0,
+        "precision@5": 0.2,
+        "mrr": 1.0,
+        "ndcg@10": 1.0
+      },
+      "zh-q17": {
+        "recall@5": 1.0,
+        "recall@10": 1.0,
+        "recall@20": 1.0,
+        "precision@5": 0.4,
+        "mrr": 1.0,
+        "ndcg@10": 1.0
+      },
+      "zh-q18": {
+        "recall@5": 0.5,
+        "recall@10": 1.0,
+        "recall@20": 1.0,
+        "precision@5": 0.2,
+        "mrr": 1.0,
+        "ndcg@10": 0.8315546295836225
+      },
+      "zh-q19": {
+        "recall@5": 1.0,
+        "recall@10": 1.0,
+        "recall@20": 1.0,
+        "precision@5": 0.2,
+        "mrr": 1.0,
+        "ndcg@10": 1.0
+      },
+      "zh-q20": {
+        "recall@5": 1.0,
+        "recall@10": 1.0,
+        "recall@20": 1.0,
+        "precision@5": 0.2,
+        "mrr": 1.0,
+        "ndcg@10": 1.0
+      }
+    }
+  }
+}

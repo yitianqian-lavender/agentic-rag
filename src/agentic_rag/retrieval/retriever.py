@@ -7,9 +7,9 @@ and fuses results using reciprocal rank fusion for hybrid retrieval.
 from __future__ import annotations
 
 from pathlib import Path
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Protocol, cast
 
-from agentic_rag.retrieval.base import RetrievalMode, ScoredChunk
+from agentic_rag.retrieval.base import AccessLevel, RetrievalMode, ScoredChunk, access_rank
 from agentic_rag.retrieval.bm25 import BM25Index
 from agentic_rag.retrieval.dense import DenseIndex
 from agentic_rag.retrieval.fusion import reciprocal_rank_fusion
@@ -82,30 +82,53 @@ class Retriever:
 
         return cls(bm25, dense, embedder, rrf_k=rrf_k, candidate_pool=candidate_pool)
 
+    def for_role(self, role: str) -> RoleScopedRetriever:
+        """A view of this retriever fixed to ``role`` (decided by the server).
+
+        Pipelines receive the scoped view; its ``retrieve`` has no access
+        parameter, so nothing downstream (and nothing in the question text)
+        can widen what the role sees.
+        """
+        return RoleScopedRetriever(self, role)
+
     async def retrieve(
-        self, query: str, *, mode: RetrievalMode = RetrievalMode.HYBRID, top_k: int = 10
+        self,
+        query: str,
+        *,
+        mode: RetrievalMode = RetrievalMode.HYBRID,
+        top_k: int = 10,
+        max_access: AccessLevel = "public",
     ) -> list[ScoredChunk]:
         """Retrieve chunks matching the query.
+
+        Access filtering happens inside each index's own search (BM25 SQL,
+        FAISS IDSelector), i.e. before fusion and before any top_k cut.
 
         Args:
             query: Query string.
             mode: RetrievalMode (BM25, DENSE, or HYBRID). Default HYBRID.
             top_k: Maximum results to return.
+            max_access: Highest access level visible. Defaults to ``public``
+                so an unscoped call fails closed.
 
         Returns:
             List of ScoredChunk results ranked by mode-specific or fused scores,
             with ranks reassigned 1..top_k.
         """
         if mode == RetrievalMode.BM25:
-            return self._bm25.search(query, top_k=top_k)
+            return self._bm25.search(query, top_k=top_k, max_access=max_access)
 
         if mode == RetrievalMode.DENSE:
-            return await self._dense.search(query, self._embedder, top_k=top_k)
+            return await self._dense.search(
+                query, self._embedder, top_k=top_k, max_access=max_access
+            )
 
         # HYBRID mode: fetch from both, fuse, cut to top_k, reassign ranks
-        bm25_candidates = self._bm25.search(query, top_k=self._candidate_pool)
+        bm25_candidates = self._bm25.search(
+            query, top_k=self._candidate_pool, max_access=max_access
+        )
         dense_candidates = await self._dense.search(
-            query, self._embedder, top_k=self._candidate_pool
+            query, self._embedder, top_k=self._candidate_pool, max_access=max_access
         )
 
         fused = reciprocal_rank_fusion(
@@ -126,3 +149,34 @@ class Retriever:
         ]
 
         return result
+
+
+class SupportsAccessRetrieve(Protocol):
+    """A retriever that filters by access level at search time (``Retriever``)."""
+
+    async def retrieve(
+        self,
+        query: str,
+        *,
+        mode: RetrievalMode = ...,
+        top_k: int = ...,
+        max_access: AccessLevel = ...,
+    ) -> list[ScoredChunk]: ...
+
+
+class RoleScopedRetriever:
+    """``SupportsRetrieve`` bound to one role. See ``Retriever.for_role``."""
+
+    def __init__(self, inner: SupportsAccessRetrieve, role: str) -> None:
+        access_rank(role)  # unknown role -> ValueError, never a silent default
+        self._inner = inner
+        self._role = cast("AccessLevel", role)
+
+    @property
+    def role(self) -> AccessLevel:
+        return self._role
+
+    async def retrieve(
+        self, query: str, *, mode: RetrievalMode = RetrievalMode.HYBRID, top_k: int = 10
+    ) -> list[ScoredChunk]:
+        return await self._inner.retrieve(query, mode=mode, top_k=top_k, max_access=self._role)

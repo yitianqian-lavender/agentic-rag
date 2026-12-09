@@ -13,13 +13,31 @@ import re
 from dataclasses import dataclass, field
 from enum import StrEnum
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal
 
 
 class RetrievalMode(StrEnum):
     BM25 = "bm25"
     DENSE = "dense"
     HYBRID = "hybrid"
+
+
+AccessLevel = Literal["public", "internal", "confidential"]
+# Ordered: a role sees every level whose rank is <= its own.
+ACCESS_LEVELS: tuple[AccessLevel, ...] = ("public", "internal", "confidential")
+ACCESS_RANK: dict[str, int] = {level: rank for rank, level in enumerate(ACCESS_LEVELS)}
+
+
+def access_rank(level: str) -> int:
+    """Rank of an access level / role; raises ValueError on anything unknown."""
+    if level not in ACCESS_RANK:
+        msg = f"unknown access level {level!r}; expected one of {ACCESS_LEVELS}"
+        raise ValueError(msg)
+    return ACCESS_RANK[level]
+
+
+class AccessLevelError(ValueError):
+    """A chunk's access level is missing (where required) or invalid."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -46,6 +64,27 @@ class ChunkRecord:
     title: str | None = None
     short_title: str | None = None
     clause: str | None = None
+    # Access control. Clause (policy) chunks MUST declare a valid level: a
+    # missing or misspelled level fails closed (AccessLevelError) instead of
+    # silently becoming public. Non-clause (NIST) chunks may omit it -> public.
+    access_level: str | None = None
+
+    def __post_init__(self) -> None:
+        if self.access_level is None:
+            if self.clause is not None:
+                msg = f"chunk {self.chunk_id} ({self.doc_id}) has no access_level"
+                raise AccessLevelError(msg)
+        elif self.access_level not in ACCESS_RANK:
+            msg = (
+                f"chunk {self.chunk_id} ({self.doc_id}) has invalid access_level "
+                f"{self.access_level!r}; expected one of {ACCESS_LEVELS}"
+            )
+            raise AccessLevelError(msg)
+
+    @property
+    def access_rank(self) -> int:
+        """Rank of this chunk's level (NIST chunks without a level are public)."""
+        return ACCESS_RANK[self.access_level or "public"]
 
     @classmethod
     def from_json(cls, row: dict[str, Any]) -> ChunkRecord:
@@ -64,6 +103,7 @@ class ChunkRecord:
             title=row.get("title"),
             short_title=row.get("short_title"),
             clause=row.get("clause"),
+            access_level=row.get("access_level"),
         )
 
     def to_json(self) -> dict[str, Any]:
@@ -86,6 +126,8 @@ class ChunkRecord:
             row["short_title"] = self.short_title
         if self.clause is not None:
             row["clause"] = self.clause
+        if self.access_level is not None:
+            row["access_level"] = self.access_level
         return row
 
     @property

@@ -47,20 +47,24 @@ from agentic_rag.guardrails.guarded import (
 )
 from agentic_rag.observability import setup_tracing
 from agentic_rag.observability.metrics import MetricsStore
-from agentic_rag.pipeline.pipeline import RAGPipeline, SupportsRetrieve
+from agentic_rag.pipeline.pipeline import RAGPipeline
 from agentic_rag.providers.base import ProviderError
 from agentic_rag.providers.registry import get_embedding_provider, get_llm_provider
 from agentic_rag.rerank.base import NoopReranker, Reranker
 from agentic_rag.rerank.cross_encoder import CrossEncoderReranker
 from agentic_rag.rerank.llm import LLMReranker
 from agentic_rag.retrieval.base import RetrievalMode
-from agentic_rag.retrieval.retriever import Retriever
+from agentic_rag.retrieval.retriever import (
+    Retriever,
+    RoleScopedRetriever,
+    SupportsAccessRetrieve,
+)
 
 logger = logging.getLogger("agentic_rag.api")
 
 
 def create_app(
-    settings: Settings | None = None, *, retriever: SupportsRetrieve | None = None
+    settings: Settings | None = None, *, retriever: SupportsAccessRetrieve | None = None
 ) -> FastAPI:
     """Create and configure the FastAPI application.
 
@@ -77,12 +81,16 @@ def create_app(
     if settings is None:
         settings = get_settings()
 
-    # Fail fast: token is required
-    if settings.api.token is None:
-        raise RuntimeError("AGENTIC_RAG_API__TOKEN must be set")
+    # Fail fast: at least one token is required; each token maps to a role.
+    try:
+        token_roles = settings.api.token_roles()
+    except ValueError as e:
+        raise RuntimeError(str(e)) from e
+    if not token_roles:
+        raise RuntimeError("AGENTIC_RAG_API__TOKEN (or API__ROLE_TOKENS) must be set")
 
     # Shared retriever (loaded once)
-    _retriever: SupportsRetrieve | None = retriever
+    _retriever: SupportsAccessRetrieve | None = retriever
 
     @asynccontextmanager
     async def lifespan(app: FastAPI) -> Any:
@@ -136,7 +144,8 @@ def create_app(
     limiter = Limiter(key_func=get_token_from_header)
     app.state.limiter = limiter
 
-    require_auth = bearer_auth(settings.api.token)
+    # The dependency returns the caller's role, derived from the token only.
+    require_auth = bearer_auth(token_roles)
 
     # Routes. Handlers stay thin: validate, build library objects, delegate.
     # slowapi requires the decorated handler to accept a `request` parameter.
@@ -158,7 +167,7 @@ def create_app(
     async def ask(
         request: Request,
         body: AskRequest,
-        token: Annotated[str, Depends(require_auth)],
+        role: Annotated[str, Depends(require_auth)],
     ) -> AskResponse | StreamingResponse:
         """Answer a question from the corpus.
 
@@ -205,11 +214,14 @@ def create_app(
                 detail="Invalid rerank mode. Valid options: none, llm, cross-encoder",
             )
 
+        # Role-scoped view: retrieval for this request can only see chunks up
+        # to the token's role, whatever the question says.
+        scoped = RoleScopedRetriever(_retriever, role)
         pipeline: RAGPipeline | AgenticPipeline
         if body.pipeline == "agentic":
-            pipeline = AgenticPipeline(_retriever, reranker, llm, settings)
+            pipeline = AgenticPipeline(scoped, reranker, llm, settings)
         else:
-            pipeline = RAGPipeline(_retriever, reranker, llm, settings)
+            pipeline = RAGPipeline(scoped, reranker, llm, settings)
 
         guarded = GuardedPipeline(
             pipeline,
@@ -238,7 +250,7 @@ def create_app(
     async def search(
         request: Request,
         q: Annotated[str, Query(min_length=1, max_length=1000)],
-        token: Annotated[str, Depends(require_auth)],
+        role: Annotated[str, Depends(require_auth)],
         mode: Annotated[str, Query(pattern="^(bm25|dense|hybrid)$")] = "hybrid",
         top_k: Annotated[int, Query(ge=1, le=50)] = 10,
     ) -> list[SearchResult]:
@@ -246,7 +258,8 @@ def create_app(
         if _retriever is None:
             raise HTTPException(status_code=503, detail="Retriever not initialized")
 
-        results = await _retriever.retrieve(q, mode=RetrievalMode(mode), top_k=top_k)
+        scoped = RoleScopedRetriever(_retriever, role)
+        results = await scoped.retrieve(q, mode=RetrievalMode(mode), top_k=top_k)
         return [
             SearchResult(
                 rank=r.rank,
@@ -265,7 +278,7 @@ def create_app(
     @limiter.limit(settings.api.rate_limit)
     async def stats(
         request: Request,
-        token: Annotated[str, Depends(require_auth)],
+        role: Annotated[str, Depends(require_auth)],
         by: Annotated[str, Query(pattern="^(provider|model|day|source|pipeline)$")] = "provider",
         since: Annotated[str | None, Query(pattern=r"^\d{4}-\d{2}-\d{2}$")] = None,
         stages: bool = False,
