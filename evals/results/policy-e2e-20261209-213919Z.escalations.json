@@ -1,0 +1,231 @@
+{
+ "rows": 144,
+ "escalated": 17,
+ "items": [
+  "zh-m05",
+  "zh-m08",
+  "zh-p01",
+  "zh-q08",
+  "zh-q09",
+  "zh-q10"
+ ],
+ "per_run": {
+  "1": [
+   "zh-q08",
+   "zh-q09",
+   "zh-q10",
+   "zh-m05",
+   "zh-p01"
+  ],
+  "2": [
+   "zh-q08",
+   "zh-q09",
+   "zh-q10",
+   "zh-m05",
+   "zh-m08",
+   "zh-p01"
+  ],
+  "3": [
+   "zh-q08",
+   "zh-q09",
+   "zh-q10",
+   "zh-m05",
+   "zh-m08",
+   "zh-p01"
+  ]
+ },
+ "per_run_rows": {
+  "1": 48,
+  "2": 48,
+  "3": 48
+ },
+ "details": [
+  {
+   "item_id": "zh-q08",
+   "run": 1,
+   "category": "answerable",
+   "reasons": [
+    "unverified"
+   ],
+   "refusal_reason": "unverified",
+   "judge_verdict": "incorrect",
+   "correct": false
+  },
+  {
+   "item_id": "zh-q09",
+   "run": 1,
+   "category": "answerable",
+   "reasons": [
+    "unverified"
+   ],
+   "refusal_reason": "unverified",
+   "judge_verdict": "incorrect",
+   "correct": false
+  },
+  {
+   "item_id": "zh-q10",
+   "run": 1,
+   "category": "answerable",
+   "reasons": [
+    "unverified"
+   ],
+   "refusal_reason": "unverified",
+   "judge_verdict": "incorrect",
+   "correct": false
+  },
+  {
+   "item_id": "zh-m05",
+   "run": 1,
+   "category": "multi_part",
+   "reasons": [
+    "pruned"
+   ],
+   "refusal_reason": null,
+   "judge_verdict": "partially_correct",
+   "correct": false
+  },
+  {
+   "item_id": "zh-p01",
+   "run": 1,
+   "category": "multi_part_partial",
+   "reasons": [
+    "partial_refusal"
+   ],
+   "refusal_reason": "out_of_corpus",
+   "judge_verdict": "partially_correct",
+   "correct": false
+  },
+  {
+   "item_id": "zh-q08",
+   "run": 2,
+   "category": "answerable",
+   "reasons": [
+    "unverified"
+   ],
+   "refusal_reason": "unverified",
+   "judge_verdict": "incorrect",
+   "correct": false
+  },
+  {
+   "item_id": "zh-q09",
+   "run": 2,
+   "category": "answerable",
+   "reasons": [
+    "unverified"
+   ],
+   "refusal_reason": "unverified",
+   "judge_verdict": "incorrect",
+   "correct": false
+  },
+  {
+   "item_id": "zh-q10",
+   "run": 2,
+   "category": "answerable",
+   "reasons": [
+    "unverified"
+   ],
+   "refusal_reason": "unverified",
+   "judge_verdict": "incorrect",
+   "correct": false
+  },
+  {
+   "item_id": "zh-m05",
+   "run": 2,
+   "category": "multi_part",
+   "reasons": [
+    "pruned"
+   ],
+   "refusal_reason": null,
+   "judge_verdict": "partially_correct",
+   "correct": false
+  },
+  {
+   "item_id": "zh-m08",
+   "run": 2,
+   "category": "multi_part",
+   "reasons": [
+    "pruned"
+   ],
+   "refusal_reason": null,
+   "judge_verdict": "correct",
+   "correct": true
+  },
+  {
+   "item_id": "zh-p01",
+   "run": 2,
+   "category": "multi_part_partial",
+   "reasons": [
+    "partial_refusal"
+   ],
+   "refusal_reason": "out_of_corpus",
+   "judge_verdict": "partially_correct",
+   "correct": false
+  },
+  {
+   "item_id": "zh-q08",
+   "run": 3,
+   "category": "answerable",
+   "reasons": [
+    "unverified"
+   ],
+   "refusal_reason": "unverified",
+   "judge_verdict": "incorrect",
+   "correct": false
+  },
+  {
+   "item_id": "zh-q09",
+   "run": 3,
+   "category": "answerable",
+   "reasons": [
+    "unverified"
+   ],
+   "refusal_reason": "unverified",
+   "judge_verdict": "incorrect",
+   "correct": false
+  },
+  {
+   "item_id": "zh-q10",
+   "run": 3,
+   "category": "answerable",
+   "reasons": [
+    "unverified"
+   ],
+   "refusal_reason": "unverified",
+   "judge_verdict": "incorrect",
+   "correct": false
+  },
+  {
+   "item_id": "zh-m05",
+   "run": 3,
+   "category": "multi_part",
+   "reasons": [
+    "pruned"
+   ],
+   "refusal_reason": null,
+   "judge_verdict": "partially_correct",
+   "correct": false
+  },
+  {
+   "item_id": "zh-m08",
+   "run": 3,
+   "category": "multi_part",
+   "reasons": [
+    "pruned"
+   ],
+   "refusal_reason": null,
+   "judge_verdict": "correct",
+   "correct": true
+  },
+  {
+   "item_id": "zh-p01",
+   "run": 3,
+   "category": "multi_part_partial",
+   "reasons": [
+    "partial_refusal"
+   ],
+   "refusal_reason": "out_of_corpus",
+   "judge_verdict": "partially_correct",
+   "correct": false
+  }
+ ]
+}

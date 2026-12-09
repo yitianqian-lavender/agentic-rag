@@ -1,0 +1,114 @@
+[
+ {
+  "item_id": "zh-q01",
+  "answer": "根据《数据二十条》第（三）条，数据产权“三权分置”具体指“数据资源持有权、数据加工使用权、数据产品经营权”[1]。",
+  "citations": [
+   [
+    1,
+    "a09b95c041a6fb32"
+   ]
+  ],
+  "refusal": false,
+  "refusal_reason": null,
+  "pruned_claim_ids": [],
+  "verification_refusal": false,
+  "trace_nodes": [
+   "planner",
+   "retrieve",
+   "synthesize",
+   "verify",
+   "prune"
+  ]
+ },
+ {
+  "item_id": "zh-q14",
+  "answer": "根据《实施规范》第十七条，公共数据产品和服务价格按照国家有关价格政策执行[2]。",
+  "citations": [
+   [
+    2,
+    "72edc61979e605a5"
+   ]
+  ],
+  "refusal": false,
+  "refusal_reason": null,
+  "pruned_claim_ids": [],
+  "verification_refusal": false,
+  "trace_nodes": [
+   "planner",
+   "retrieve",
+   "synthesize",
+   "verify",
+   "prune"
+  ]
+ },
+ {
+  "item_id": "zh-q18",
+  "answer": "根据《星河集团授权运营办法（模拟）》第六条（模拟文件，内部规定），集团承接的授权运营项目“协议运营期限原则上不超过3年，到期经运营成效评价合格的可申请续约一次”[1]。根据《实施规范》第十四条，公共数据资源授权运营协议的运营期限“原则上最长不超过5年”[2]。二者相比，集团办法规定的期限上限更短、更严格，且该条明确其“严于《公共数据资源授权运营实施规范（试行）》关于运营期限原则上最长不超过5年的规定，以集团办法为准执行内部审批”[1]。",
+  "citations": [
+   [
+    1,
+    "08efbfa87060b1b1"
+   ],
+   [
+    2,
+    "ce6385e23a93c1e4"
+   ]
+  ],
+  "refusal": false,
+  "refusal_reason": null,
+  "pruned_claim_ids": [],
+  "verification_refusal": false,
+  "trace_nodes": [
+   "planner",
+   "retrieve",
+   "synthesize",
+   "verify",
+   "prune"
+  ]
+ },
+ {
+  "item_id": "zh-m08",
+  "answer": "《实施规范》第十七条规定“公共数据产品和服务价格按照国家有关价格政策执行”[1]。《数据二十条》第（四）条提出“推动用于公共治理、公益事业的公共数据有条件无偿使用，探索用于产业发展、行业发展的公共数据有条件有偿使用”[9]。二者关系为补充：前者规定价格按国家价格政策执行，后者区分公益与产业用途，分别提出“有条件无偿使用”和“有条件有偿使用”的探索方向[1][9]。",
+  "citations": [
+   [
+    1,
+    "72edc61979e605a5"
+   ],
+   [
+    9,
+    "ad2e7283d6e39fe0"
+   ]
+  ],
+  "refusal": false,
+  "refusal_reason": null,
+  "pruned_claim_ids": [],
+  "verification_refusal": false,
+  "trace_nodes": [
+   "planner",
+   "retrieve",
+   "synthesize",
+   "verify",
+   "prune"
+  ]
+ },
+ {
+  "item_id": "zh-p01",
+  "answer": "知识库中未找到答案。 摘录说明了实施机构应建设“安全可控的开发利用环境”并支持隐私计算等技术应用[1]，但没有写明运营机构注册资本的最低要求。",
+  "citations": [
+   [
+    1,
+    "952e8fd974f57761"
+   ]
+  ],
+  "refusal": true,
+  "refusal_reason": "out_of_corpus",
+  "pruned_claim_ids": [],
+  "verification_refusal": false,
+  "trace_nodes": [
+   "planner",
+   "retrieve",
+   "synthesize",
+   "critic"
+  ]
+ }
+]
