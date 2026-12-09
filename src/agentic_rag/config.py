@@ -121,6 +121,11 @@ class AgentSettings(BaseModel):
     # (search_public_policy / get_policy_clause) and looks up clauses the
     # question names directly. Only for the public role; see mcp/server.py.
     tools: Literal["local", "mcp"] = "local"
+    # Human review (agent/escalation.py, agent/review.py): "on" pauses escalated
+    # answers in a SQLite checkpoint until a reviewer decides. Evals keep it off
+    # and only record the escalation reasons.
+    human_review: Literal["on", "off"] = "off"
+    review_db: Path | None = None  # None = {data_dir}/review/review.sqlite
 
 
 class McpSettings(BaseModel):
@@ -204,6 +209,11 @@ class MetricsSettings(BaseModel):
     db_path: Path | None = None
 
 
+class ReviewerToken(BaseModel):
+    name: str
+    role: Literal["public", "internal", "confidential"]
+
+
 class ApiSettings(BaseModel):
     """FastAPI service configuration.
 
@@ -223,6 +233,11 @@ class ApiSettings(BaseModel):
     role_tokens: dict[str, Literal["public", "internal", "confidential"]] = Field(
         default_factory=dict
     )
+
+    # Reviewer tokens, separate from asker tokens: token -> {"name", "role"},
+    # e.g. AGENTIC_RAG_API__REVIEWER_TOKENS='{"tok-r": {"name": "li", "role": "internal"}}'.
+    # A reviewer token cannot ask, and an asker token cannot review.
+    reviewer_tokens: dict[str, ReviewerToken] = Field(default_factory=dict)
 
     def token_roles(self) -> dict[str, str]:
         """All accepted tokens with their roles; raises on conflicting entries."""
@@ -283,3 +298,8 @@ class Settings(BaseSettings):
 def get_settings() -> Settings:
     load_dotenv()
     return Settings()
+
+
+def review_db_path(settings: Settings) -> Path:
+    """Where review tickets and paused graph state are stored."""
+    return settings.agent.review_db or settings.data_dir / "review" / "review.sqlite"
