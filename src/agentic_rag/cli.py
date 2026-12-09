@@ -646,6 +646,42 @@ def ingest(
     )
 
 
+@app.command("ingest-policy")
+def ingest_policy(
+    source_dir: str = typer.Option(
+        "corpus/policy", "--source-dir", help="Directory of policy *.md source files."
+    ),
+    force: bool = typer.Option(
+        False, "--force", help="Overwrite a chunks.jsonl that holds other documents."
+    ),
+) -> None:
+    """Parse the Chinese policy corpus (one chunk per clause) into chunks.jsonl.
+
+    Writes to {data_dir}/corpus; use AGENTIC_RAG_DATA_DIR=data/policy to keep
+    it apart from the NIST corpus, then run `agentic-rag index` with the same
+    variable.
+    """
+    from pathlib import Path
+
+    from agentic_rag.config import get_settings
+    from agentic_rag.ingest.policy import run_policy_ingest
+
+    settings = get_settings()
+    try:
+        chunks_path, docs, total = run_policy_ingest(
+            Path(source_dir), settings.data_dir, force=force
+        )
+    except (FileExistsError, FileNotFoundError, ValueError) as exc:
+        typer.echo(f"Error: {exc}", err=True)
+        raise typer.Exit(1) from exc
+    for doc in docs:
+        flag = " [模拟]" if doc.meta.simulated else ""
+        typer.echo(
+            f"  {doc.meta.doc_id}: {len(doc.clauses)} clauses, access={doc.meta.access_level}{flag}"
+        )
+    typer.echo(f"Ingested {len(docs)} policy documents, {total} chunks -> {chunks_path}")
+
+
 @app.command()
 def stats(
     by: str = typer.Option("provider", help="Group by: provider|model|day|source|pipeline."),
