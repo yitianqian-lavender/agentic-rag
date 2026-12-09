@@ -118,3 +118,20 @@ def test_score_detection_false_positive_and_claim_level() -> None:
     assert (v["detection"], v["false_pos"], v["located"], v["type_match"]) == (1.0, 0.5, 1.0, 0.5)
     assert v["good_claims"] == 3 and v["claim_fp"] == pytest.approx(0.333)
     assert "| number_mismatch | 1 | 1/1 | 1/1 |" in m.report_markdown(s)
+
+
+def test_score_splits_by_word_list_and_attributes_rule_vs_llm() -> None:
+    m = _module()
+    records = [
+        _rec("verifier", "error", True, qualifier_in_list=True, rule_flag=True, llm_flag=False),
+        _rec("verifier", "error", True, qualifier_in_list=False, rule_flag=False, llm_flag=True),
+        _rec("verifier", "error", False, qualifier_in_list=False, rule_flag=False, llm_flag=False),
+        _rec("verifier", "correct", False, qualifier_in_list=True, rule_flag=False, llm_flag=False),
+    ]
+    s = m.score(records)["verifier"]
+    assert s["by_in_list"] == {
+        "in_list": {"n": 1, "detected": 1},
+        "not_in_list": {"n": 2, "detected": 1},
+    }
+    assert s["attribution"]["error"] == {"rule_only": 1, "llm_only": 1, "both": 0, "neither": 1}
+    assert s["attribution"]["correct"]["neither"] == 1

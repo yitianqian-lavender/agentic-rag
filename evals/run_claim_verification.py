@@ -81,6 +81,16 @@ def score(records: list[dict[str, Any]]) -> dict[str, Any]:
             "input_tokens": sum(r.get("input_tokens", 0) for r in rows),
             "output_tokens": sum(r.get("output_tokens", 0) for r in rows),
         }
+        flagged_in_list = [r for r in errors if r.get("qualifier_in_list") is not None]
+        if flagged_in_list:
+            summary["by_in_list"] = {
+                key: {
+                    "n": len(rs),
+                    "detected": sum(r["flagged"] for r in rs),
+                }
+                for key, want in (("in_list", True), ("not_in_list", False))
+                if (rs := [r for r in flagged_in_list if r["qualifier_in_list"] is want])
+            }
         if system == "verifier":
             located = [r for r in errors if r.get("located")]
             good_claims = [
@@ -102,6 +112,19 @@ def score(records: list[dict[str, Any]]) -> dict[str, Any]:
                     "good_claims": len(good_claims),
                     "coverage_flags": sum(1 for r in rows if not r.get("coverage_complete", True)),
                     "parse_errors": sum(1 for r in rows if r.get("parse_error")),
+                    # Which half of the verifier fired, per draft-run.
+                    "attribution": {
+                        label: {
+                            "rule_only": sum(1 for r in rs if r["rule_flag"] and not r["llm_flag"]),
+                            "llm_only": sum(1 for r in rs if r["llm_flag"] and not r["rule_flag"]),
+                            "both": sum(1 for r in rs if r["rule_flag"] and r["llm_flag"]),
+                            "neither": sum(
+                                1 for r in rs if not r["rule_flag"] and not r["llm_flag"]
+                            ),
+                        }
+                        for label, rs in (("error", errors), ("correct", correct))
+                        if rs and all("rule_flag" in r for r in rs)
+                    },
                 }
             )
         out[system] = summary
@@ -126,7 +149,10 @@ def verifier_record(item: dict[str, Any], verification: Any) -> dict[str, Any]:
         for c in verification.checks
     ]
     bad_failing = [c for c in claims if c["bad"] and not c["passed"]]
+    checks = [c for c in verification.checks if c.kind == "claim"]
     return {
+        "rule_flag": any(c.rule_findings for c in checks),
+        "llm_flag": any(c.llm_verdict in ("unsupported", "uncertain") for c in checks),
         "flagged": not verification.passed,
         "located": bool(bad_failing),
         "located_type": bad_failing[0]["error_type"] if bad_failing else None,
@@ -162,6 +188,11 @@ def report_markdown(summary: dict[str, Any]) -> str:
         ]
         n = next(s["by_type"][t]["n"] for s in summary.values() if t in s["by_type"])
         lines.append(f"| {t} | {n} | " + " | ".join(cells) + " |")
+    for system, s in summary.items():
+        for key, v in s.get("by_in_list", {}).items():
+            lines.append(f"{system} {key}: {v['detected']}/{v['n']}")
+        for label, a in s.get("attribution", {}).items():
+            lines.append(f"{system} attribution ({label}): {a}")
     return "\n".join(lines)
 
 
@@ -199,6 +230,7 @@ async def _run(args: argparse.Namespace) -> Path:
                 count_tokens=count_tokens,
             )
             base = {k: item[k] for k in ("id", "split", "label", "error_type", "question_id")}
+            base["qualifier_in_list"] = item.get("qualifier_in_list")
             if "critic" in systems:
                 result = await critique_draft(
                     llm,
