@@ -14,6 +14,7 @@ from collections.abc import Sequence
 from pathlib import Path
 
 from agentic_rag.retrieval.base import ChunkRecord, ScoredChunk
+from agentic_rag.retrieval.zh_tokenize import query_terms_zh, segment_for_index
 
 
 class BM25Index:
@@ -85,7 +86,7 @@ class BM25Index:
                     INSERT INTO chunks_fts (rowid, heading, body)
                     VALUES (?, ?, ?)
                     """,
-                    (idx, chunk.heading, chunk.text),
+                    (idx, segment_for_index(chunk.heading), segment_for_index(chunk.text)),
                 )
 
             conn.commit()
@@ -167,8 +168,11 @@ class BM25Index:
         3. Each group becomes a double-quoted FTS5 string.
         4. Groups containing hyphens have them replaced by spaces inside
            the quotes, making them phrase queries.
-        5. Join groups with ` OR `.
-        6. Empty group list returns empty string.
+        5. Chinese runs are segmented with jieba (stop words dropped) and
+           each word becomes a double-quoted FTS5 string as well. The index
+           stores the same segmentation, see ``zh_tokenize``.
+        6. Join all terms with ` OR `.
+        7. Empty term list returns empty string.
 
         Args:
             query: User query string.
@@ -179,8 +183,10 @@ class BM25Index:
         query_lower = query.lower()
         token_groups = re.findall(r"[a-z0-9]+(?:-[a-z0-9]+)*", query_lower)
 
-        if not token_groups:
-            return ""
-
         fts5_terms = [f'"{group.replace("-", " ")}"' for group in token_groups]
+        # Chinese terms contain only CJK ideographs, so quoting them is safe.
+        fts5_terms += [f'"{term}"' for term in query_terms_zh(query)]
+
+        if not fts5_terms:
+            return ""
         return " OR ".join(fts5_terms)

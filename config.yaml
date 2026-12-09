@@ -20,7 +20,9 @@ ollama:
 
 embedding:
   provider: ollama
-  model: nomic-embed-text
+  # bge-m3 is multilingual (Chinese + English); run `ollama pull bge-m3` first.
+  # Upstream default was nomic-embed-text (English-only). Changing it requires `agentic-rag index`.
+  model: bge-m3
 
 chunking:
   target_tokens: 512
