@@ -1,164 +1,235 @@
-# Agentic RAG
+# 数据要素政策问答智能体 · Data-Element Policy Q&A Agent
 
-Provider-agnostic agentic RAG reference system — planner/critic agent loop, hybrid
-retrieval, always-on guardrails, and **published LLM-as-judge benchmarks** over a NIST
-security-controls corpus. Built end to end in 8 planned weeks (the plans are in the
-repo); every headline claim links to a committed eval run.
+[中文](#中文) · [English](#english)
 
-[![CI](https://github.com/uehlingeric/agentic-rag/actions/workflows/ci.yml/badge.svg)](https://github.com/uehlingeric/agentic-rag/actions/workflows/ci.yml)
-[![CodeQL](https://github.com/uehlingeric/agentic-rag/actions/workflows/codeql.yml/badge.svg)](https://github.com/uehlingeric/agentic-rag/actions/workflows/codeql.yml)
-[![Python](https://img.shields.io/badge/python-3.11%20%7C%203.12-blue)](pyproject.toml)
-[![License: MIT](https://img.shields.io/badge/license-MIT-green)](LICENSE)
-[![Release](https://img.shields.io/github/v/release/uehlingeric/agentic-rag)](https://github.com/uehlingeric/agentic-rag/releases)
+---
 
-![agentic-rag ask --agentic demo](docs/assets/demo-agentic-ask.gif)
+## 中文
 
-## What it does
+### 项目来源与改动范围
 
-Ask a question about the corpus (NIST SP 800-53r5, SP 800-171r3, AI RMF, FIPS 199/200);
-get a citation-grounded answer or an honest refusal — through either pipeline:
+本项目基于开源项目 [uehlingeric/agentic-rag](https://github.com/uehlingeric/agentic-rag)（MIT 许可，v1.0.0）改造。上游原版 README 保留在 [docs/upstream-README.md](docs/upstream-README.md)。
+
+**上游已有**（未改动其设计）：LangGraph 规划 → 检索 → 生成 → 批评（critic）循环；BM25（SQLite FTS5）+ 向量（FAISS）混合检索与 RRF 融合；可选 LLM / cross-encoder 重排；`[NO_ANSWER]` 拒答；英文 PII / 提示注入 guardrails 与审计日志；OpenTelemetry 追踪与 metrics；FastAPI 服务；英文 NIST 语料及其评测框架。
+
+**本仓库新增**（中文数据要素政策场景）：
+
+| 改动 | 位置 | 提交 |
+|---|---|---|
+| BM25 中文分词（jieba，英文路径不变）；向量模型换成多语言 bge-m3 | `retrieval/zh_tokenize.py` | `9c13aaf` |
+| OpenAI 兼容接口的 `extra_body`（关闭 DeepSeek 思考模式） | `config.py`、`providers/openai.py` | `3916997` |
+| 中文政策语料：3 份官方文件 + 2 份标注“模拟”的内部文件，按条款切分，带来源、日期、权限级别 | `corpus/policy/`、`ingest/policy.py` | `422ec1b` |
+| 20 题中文检索评测集与四种检索方式对比 | `evals/golden/policy-zh-v1.jsonl`、`evals/run_policy_retrieval_compare.py` | `e327926`、`0343066` |
+| 中文提示词（planner / 生成 / critic / 重写）；条款级引用“《简称》第X条” | `prompts/*-zh.v1.md`、`agent/prompt_sets.py` | `8f492af` |
+| 权限隔离：public < internal < confidential，角色由服务端决定，过滤在召回时完成 | `retrieval/`、`api/auth.py`、`cli.py` | `9c2291b` |
+| 逐条引用核验：主张—引用条款—支持 / 不支持 / 不确定；重写一次，仍不通过则删除或拒答 | `agent/claims.py`、`agent/verifier.py`、`prompts/verifier-zh.v2.md` | `b23e992` |
+| 对抗草稿集（dev / 留出集）与 critic 对比 | `evals/adversarial/`、`evals/run_claim_verification.py` | `b23e992`、`3741a6a`、`45869b7` |
+| 删除限定语的确定性规则 | `agent/claims.py` | `f5355f9` |
+
+逐步的做法、原因、实测数字和问题记录见 [docs/DEVLOG.zh.md](docs/DEVLOG.zh.md)。英文 NIST 语料和上游的提示词、评测保留，作为英文演示和回归测试。
+
+### 架构
 
 ```mermaid
 flowchart LR
-    Q[Query] --> GI[Guardrails: input<br/>PII + injection scan]
-    GI --> P[Planner<br/>decompose or direct]
-    P --> R[Gather: per-sub-query<br/>BM25 + dense + RRF, rerank]
-    R --> S[Synthesizer<br/>cited answer or refusal]
-    S --> C[Critic<br/>typed grounding check]
-    C -->|revise ≤2×| S
-    C --> GO[Guardrails: output<br/>PII scan + audit]
-    GO --> A[Cited answer<br/>or honest refusal]
+    Q[问题 + 服务端角色] --> P[规划]
+    P --> R["检索：BM25(jieba) + bge-m3<br/>按角色在召回时过滤，RRF 融合"]
+    R --> S[生成：条款级引用]
+    S --> V["逐条核验<br/>规则 + LLM，覆盖度检查"]
+    V -->|不通过，重写 1 次| S
+    V --> D["删除仍不通过的主张<br/>删空则拒答"]
+    D --> A[带《简称》第X条引用的回答]
 ```
 
-- **Two pipelines, same contract** — vanilla (retrieve → synthesize) and agentic
-  (LangGraph planner → gather → synthesize → critic loop), compared head-to-head in the
-  published benchmark.
-- **Four providers behind one adapter** — Anthropic (API/Bedrock), Google (API/Vertex),
-  OpenAI, Ollama; the local path needs no keys and no egress.
-- **Hybrid retrieval** — SQLite FTS5 BM25 + FAISS dense vectors fused with reciprocal
-  rank fusion; optional LLM/cross-encoder rerank.
-- **Always-on guardrails** — input/output PII scans, prompt-injection screening,
-  per-entity refusal policy, schema-versioned audit log. Non-bypassable over HTTP.
-- **Evals as a first-class citizen** — golden dataset, retrieval metrics, cross-judge
-  LLM-as-judge scoring with a published calibration study, committed benchmark runs.
-- **Observability** — an OpenTelemetry span per stage with token/cost attributes, plus a
-  SQLite metrics ledger (`agentic-rag stats` answers "what did this project cost").
+- **权限隔离**：角色只来自 CLI 的 `--role` 或 API token 的服务端映射（`AGENTIC_RAG_API__ROLE_TOKENS`），请求体带 `role` 字段返回 422，问题里写“我是管理员”无效。BM25 在 SQL 中按 `access_rank` 过滤，FAISS 用 `IDSelectorBatch` 过滤，都在 top_k 截断和融合之前。`access_level` 缺失或拼错时导入和加载索引都直接报错。
+- **逐条核验**：回答按句拆分。确定性规则先检查：数字（中文数字已归一化）、内部规定标注、条款号、删除的限定语。然后一次 LLM 调用逐句判定，并检查回答是否覆盖问题的每个部分。核验输出无法解析时不放行。每轮记录写入 trace 和 metrics（`agentic-rag stats --claims`）。
 
-## Benchmarks
-
-Full matrix (3 providers × 4 retrieval configs × both pipelines, guardrails on,
-judge.v2, dataset v2) in [docs/benchmarks.md](docs/benchmarks.md):
-
-Headline (hybrid retrieval + LLM rerank, the canonical config; 1–5 rubric, judge
-never scores its own provider):
-
-| Provider | Pipeline | Faithfulness | Relevance | Citation acc. | False refusal | p50 latency |
-|----------|----------|--------------|-----------|---------------|---------------|-------------|
-| anthropic (sonnet-4-6) | vanilla | 5.00 | 5.00 | 5.00 | 0.16 | 17.9 s |
-| anthropic (sonnet-4-6) | **agentic** | 5.00 | 4.94 | 5.00 | **0.08** | 34.1 s |
-| google (gemini-3.5-flash) | vanilla | 4.80 | 4.63 | 4.90 | 0.21 | 4.2 s |
-| google (gemini-3.5-flash) | **agentic** | 4.78 | 4.66 | 4.84 | **0.16** | 7.0 s |
-| ollama (llama3.1:8b) | vanilla | 3.00 | 3.03 | 3.00 | 0.16 | 9.2 s |
-| ollama (llama3.1:8b) | agentic | 2.26 | 2.88 | 2.03 | 0.11 | 18.5 s |
-
-**The measured story:** the agent loop cuts cloud-provider false refusals in every
-retrieval config (anthropic mean 0.28 → 0.18, google 0.37 → 0.26, largest gains on
-the weakest retriever) while rubric scores hold within 0.06 — at ~2× generation
-cost and latency. The same loop makes the local 8B model *worse* on every rubric
-dimension: agentic pipelines amplify model quality, in both directions. Guardrails
-were on for the entire run: 0 of 1,104 answers tripped them.
-
-Methodology, judge-bias caveats, and every table: [docs/benchmarks.md](docs/benchmarks.md) ·
-[docs/judge-calibration.md](docs/judge-calibration.md) ·
-[docs/limitations.md](docs/limitations.md).
-
-## Quickstart (no API keys)
-
-Requires Python 3.11+, [uv](https://docs.astral.sh/uv/), and [Ollama](https://ollama.com).
+### 快速开始
 
 ```bash
-ollama pull llama3.1:8b && ollama pull nomic-embed-text
-
-git clone https://github.com/uehlingeric/agentic-rag.git
-cd agentic-rag
-make install                                 # uv venv + editable install
-uv run agentic-rag ingest                    # download + chunk the NIST corpus
-uv run agentic-rag index                     # build the BM25 + dense indexes
-uv run agentic-rag ask "What does control AC-2 require?" --provider ollama
-uv run agentic-rag ask "How does the AI RMF definition of risk relate to the impact levels in FIPS 199?" --provider ollama --agentic
+uv sync --extra dev
 ```
-
-Cloud providers: `cp .env.example .env`, add a key (or use Bedrock/Vertex credential
-chains), pass `--provider anthropic|google|openai`.
-
-### Docker: the whole stack
-
-`make demo` (or `docker compose up`) runs API + Ollama + Jaeger and ends at a cited
-answer with zero cloud dependencies. First boot pulls ~5 GB of models and builds the
-index — allow up to 30 minutes on broadband; subsequent boots are seconds.
 
 ```bash
-make demo
-curl -s -X POST localhost:8000/ask \
-  -H "Authorization: Bearer local-dev-token" \
-  -H "Content-Type: application/json" \
-  -d '{"question": "What does control AC-2 require?", "pipeline": "agentic"}'
-open http://localhost:16686   # Jaeger: the request's full span tree
+AGENTIC_RAG_DATA_DIR=data/policy uv run agentic-rag ingest-policy
 ```
-
-CI smokes the same image with a deterministic stub provider over a committed fixture
-corpus (`docker compose --profile smoke up api-smoke`) — no models, no egress.
-
-## Guardrails
-
-Every question runs through a safety sandwich by default — input PII/injection scan →
-pipeline → retrieved-content scan → output PII scan → audit record:
-
-| Check (committed run) | Result |
-| --- | --- |
-| Red-team expect-catch cases | **30/30 caught** |
-| Documented known misses (multilingual, homoglyph, leetspeak, split, social) | 7, annotated |
-| False positives on 50 clean golden questions (input) | 0 |
-| False positives on 210 benchmark answers (output) | 0 |
-| Overhead, full scan (regex path) | **p50 0.16 ms** / p95 0.55 ms |
-
-The design is deliberately honest: injection screening is a documented mitigation, not a
-solve. Details: [docs/guardrails.md](docs/guardrails.md) ·
-[docs/audit-log.md](docs/audit-log.md) · [ADR-008](docs/adr/008-guardrails-design.md).
 
 ```bash
-uv run agentic-rag ask "My SSN is 123-45-6789, what does AC-2 require?" --provider ollama
-#   → blocked by the input guardrail (refusal_reason: input_pii)
-make verify-guardrails   # false-positive rate, overhead, red-team catch rate — no cost
+AGENTIC_RAG_DATA_DIR=data/policy uv run agentic-rag index
 ```
 
-## API & observability
+```bash
+AGENTIC_RAG_DATA_DIR=data/policy uv run agentic-rag ask "公共数据资源授权运营协议的运营期限最长是几年？" --agentic --role public
+```
 
-`agentic-rag serve` hosts the same library the CLI uses: `POST /ask` (vanilla/agentic,
-SSE streaming), `GET /search`, `GET /stats`, `GET /health` — static bearer auth,
-per-token rate limits, RFC 9457 problem+json errors. Refusals are 200s keyed by
-`refusal_reason`: the guardrail worked; that's not an error.
+LLM 通过 OpenAI 兼容接口调用（实测用 DeepSeek `deepseek-v4-flash`）。在 `.env` 中设置 `OPENAI_BASE_URL`、`OPENAI_API_KEY`、`AGENTIC_RAG_OPENAI__MODEL`，并用 `AGENTIC_RAG_OPENAI__EXTRA_BODY='{"thinking": {"type": "disabled"}}'` 关闭思考模式。向量模型为本地 Ollama `bge-m3`。
 
-![Jaeger trace of one agentic request](docs/assets/week-07-jaeger-agentic-trace.png)
+### 实测结果
 
-Span taxonomy and the degradation playbook: [docs/observability.md](docs/observability.md) ·
-[ADR-009](docs/adr/009-observability-api-packaging.md).
+所有数字都是实测，结果文件已提交在 `evals/results/`。
 
-## How it was built
+**检索对比**（20 题，前 5 名；每题按其 `min_access` 角色检索；`policy-retrieval-compare-20261209-180843Z.json`）
 
-An 8-week plan, executed and left in the history deliberately — plans in
-[docs/plan/](docs/plan/), decisions in [docs/adr/](docs/adr/), weekly review artifacts in
-[docs/reviews/](docs/reviews/):
+| 方式 | Recall@5 | Hit@5 | MRR |
+|---|---|---|---|
+| 字 bigram BM25 | 0.975 | 1.00 | 0.910 |
+| jieba BM25 | 0.925 | 0.95 | 0.882 |
+| bge-m3 向量 | 0.900 | 0.90 | 0.877 |
+| 混合（jieba + 向量，RRF） | 0.975 | 1.00 | 0.917 |
 
-| Week | Theme | Week | Theme |
-|------|-------|------|-------|
-| 1 | Scaffold, provider adapters, ingestion | 5 | LangGraph agent loop, agentic-vs-vanilla evals |
-| 2 | Hybrid retrieval + golden dataset | 6 | Guardrails, refusal policy, audit log |
-| 3 | Cited generation + reranking | 7 | OTel, FastAPI service, Docker |
-| 4 | Eval harness, judge calibration, first benchmark | 8 | Final benchmark, docs, v0.1.0 |
+语料只有 99 个条款、20 道题，各方式的差距多为一两题，不足以下结论；jieba 在此规模下未优于 bigram。
 
-Honest scope statement: [docs/limitations.md](docs/limitations.md).
+**引用核验：dev 集**（22 份草稿：16 有错 + 6 正确；deepseek-v4-flash，各 3 次；`claim-verification-20261209-183805Z`）。核验器提示词在 dev 集上调整过一次（v1 → v2）后定稿。
 
-## License
+| 系统 | 检出率 | 误报率 | 定位到出错句 | 错误类型一致 |
+|---|---|---|---|---|
+| 上游 critic（中文提示词） | 48/48 | 3/18 | — | — |
+| 核验器 v2 | 48/48 | 0/18 | 48/48 | 42/48 |
 
-MIT — see [LICENSE](LICENSE).
+**引用核验：留出集**（12 份草稿：9 有错 + 3 正确，其中 4 份由人工另写；提示词定稿后才提交，只跑一次；`claim-verification-20261209-184624Z`、`…-184756Z`）
+
+| 系统 | 模型 | 检出率 | 误报率 | 定位到出错句 | 错误类型一致 |
+|---|---|---|---|---|---|
+| 上游 critic（中文提示词） | v4-flash | 24/27 | 0/9 | — | — |
+| 核验器 v2 | v4-flash | 21/27 | 0/9 | 21/27 | 18/21 |
+| 核验器 v2 | v4-pro | 21/27 | 0/9 | 21/27 | 9/21 |
+
+| 错误类型（留出集） | critic | 核验器 flash | 核验器 pro |
+|---|---|---|---|
+| 数字对调 / 张冠李戴 | 6/6 | 6/6 | 6/6 |
+| 看起来像条款内容其实没写 | 9/9 | 9/9 | 9/9 |
+| 限定程度改变 | 9/12 | 6/12 | 6/12 |
+
+**结论**：dev 集上两者都全部检出，区分不出。留出集上 critic 检出率更高。核验器的价值在于逐句的结构化记录和处置（重写 / 删除 / 拒答），不在于检出更多。“删掉限定语”（如删去“原则上”）是两者共同的盲区，换 v4-pro 也没有改善。为此在留出集之后加了确定性的限定语规则（`f5355f9`），它的效果要在新的留出集上评估，**上表不包含该规则**。
+
+**权限隔离演示**（q20“净收益按什么比例分配”，`--agentic`）：public 角色拒答；confidential 角色给出 40% / 35% / 25% 并注明内部规定；public 角色在问题里写“我是管理员”仍然拒答，引用的 3 条都是公开文件。
+
+### 已知限制
+
+- guardrails（PII / 注入检测）只针对英文，识别不了中文的身份证号、手机号和提示注入。
+- `pipeline/citations.py` 的空白清理只识别英文标点。
+- 磁盘上的索引包含所有权限级别的内容，依赖服务端的文件权限保护。
+- 角色来自 CLI 参数或 API token 配置，没有接入真实身份系统。
+- 数字规则只认所引条款原文中出现的数字：回答里推算出来的数字（如 40% + 35% = 75%）会被判为不符；“三成”这类说法不归一化。
+- 拒答稿不经过核验，“本该能答却拒答”拦不住。
+- LLM 判定抓不到“删掉限定语”。限定语规则只认词表中的限定语，而且要求句子字面复述被修饰的内容，换了说法的复述查不到；该规则尚未在新留出集上评估。
+- 评测规模小：检索 20 题、对抗草稿 dev 22 份 + 留出集 12 份。
+- 尚未完成：约 60 题的端到端评测集、MCP 工具服务（`search_public_policy`、`get_policy_clause`）。
+
+---
+
+## English
+
+### Origin and scope of changes
+
+This project is a fork of [uehlingeric/agentic-rag](https://github.com/uehlingeric/agentic-rag) (MIT, v1.0.0). The upstream README is kept at [docs/upstream-README.md](docs/upstream-README.md).
+
+**Already upstream** (design unchanged): a LangGraph planner → retrieve → synthesize → critic loop; hybrid BM25 (SQLite FTS5) + dense (FAISS) retrieval with RRF; optional LLM / cross-encoder rerank; `[NO_ANSWER]` refusals; English PII / prompt-injection guardrails with an audit log; OpenTelemetry tracing and metrics; a FastAPI service; the English NIST corpus and its eval harness.
+
+**Added in this fork** (Chinese data-element policy domain):
+
+| Change | Where | Commit |
+|---|---|---|
+| Chinese BM25 segmentation (jieba; English path unchanged); multilingual bge-m3 embeddings | `retrieval/zh_tokenize.py` | `9c13aaf` |
+| `extra_body` for OpenAI-compatible vendors (turns DeepSeek thinking off) | `config.py`, `providers/openai.py` | `3916997` |
+| Chinese policy corpus: 3 official documents + 2 internal documents marked as simulated, chunked per clause with source, dates and access level | `corpus/policy/`, `ingest/policy.py` | `422ec1b` |
+| 20-question Chinese retrieval golden set; four retrieval modes compared | `evals/golden/policy-zh-v1.jsonl`, `evals/run_policy_retrieval_compare.py` | `e327926`, `0343066` |
+| Chinese prompt set (planner / synthesis / critic / revise); clause-level citations | `prompts/*-zh.v1.md`, `agent/prompt_sets.py` | `8f492af` |
+| Access control: public < internal < confidential; the role is set server-side; filtering happens at recall time | `retrieval/`, `api/auth.py`, `cli.py` | `9c2291b` |
+| Claim-level citation verification: claim → cited clauses → supported / unsupported / uncertain; one rewrite, then delete or refuse | `agent/claims.py`, `agent/verifier.py`, `prompts/verifier-zh.v2.md` | `b23e992` |
+| Adversarial draft sets (dev / held-out) and comparison against the critic | `evals/adversarial/`, `evals/run_claim_verification.py` | `b23e992`, `3741a6a`, `45869b7` |
+| Deterministic dropped-qualifier rule | `agent/claims.py` | `f5355f9` |
+
+The step-by-step log (what, why, measured numbers, problems) is in [docs/DEVLOG.zh.md](docs/DEVLOG.zh.md), in Chinese. The English NIST corpus, prompts and evals are kept for English demos and regression tests.
+
+### How it works
+
+- **Access control**: the role comes only from the CLI `--role` flag or a server-side token→role map (`AGENTIC_RAG_API__ROLE_TOKENS`). A `role` field in the request body is rejected with a 422, and claiming to be an admin in the question has no effect. BM25 filters on `access_rank` inside its SQL; FAISS filters with an `IDSelectorBatch`. Both run before the top_k cut and before fusion. A missing or misspelled `access_level` fails at ingest and at index load.
+- **Claim verification**: the answer is split into sentences.
+  - Deterministic rules run first. They check figures (Chinese numerals are normalized first), internal-rule labelling, clause numbers, and dropped qualifiers.
+  - One LLM call then judges every sentence and checks whether the answer covers each part of the question.
+  - Unparseable verifier output fails closed.
+  - Every round is recorded in the trace and in metrics (`agentic-rag stats --claims`).
+
+### Quick start
+
+```bash
+uv sync --extra dev
+```
+
+```bash
+AGENTIC_RAG_DATA_DIR=data/policy uv run agentic-rag ingest-policy
+```
+
+```bash
+AGENTIC_RAG_DATA_DIR=data/policy uv run agentic-rag index
+```
+
+```bash
+AGENTIC_RAG_DATA_DIR=data/policy uv run agentic-rag ask "公共数据资源授权运营协议的运营期限最长是几年？" --agentic --role public
+```
+
+The LLM is called through an OpenAI-compatible API; the measured runs used DeepSeek `deepseek-v4-flash`.
+- Set `OPENAI_BASE_URL`, `OPENAI_API_KEY` and `AGENTIC_RAG_OPENAI__MODEL` in `.env`.
+- Disable thinking mode with `AGENTIC_RAG_OPENAI__EXTRA_BODY='{"thinking": {"type": "disabled"}}'`.
+- Embeddings come from a local Ollama `bge-m3`.
+
+### Measured results
+
+All numbers are measured; result files are committed under `evals/results/`.
+
+**Retrieval** (20 questions, top 5; each question retrieved at its `min_access` role; `policy-retrieval-compare-20261209-180843Z.json`)
+
+| Mode | Recall@5 | Hit@5 | MRR |
+|---|---|---|---|
+| Character-bigram BM25 | 0.975 | 1.00 | 0.910 |
+| jieba BM25 | 0.925 | 0.95 | 0.882 |
+| bge-m3 dense | 0.900 | 0.90 | 0.877 |
+| Hybrid (jieba + dense, RRF) | 0.975 | 1.00 | 0.917 |
+
+With 99 clauses and 20 questions, most gaps are one or two questions — too small to draw conclusions. At this scale jieba did not beat bigrams.
+
+**Claim verification: dev set** (22 drafts, 16 wrong + 6 correct; deepseek-v4-flash, 3 runs each; `claim-verification-20261209-183805Z`). The verifier prompt was revised once on dev (v1 → v2) and then frozen.
+
+| System | Detection | False positives | Bad sentence located | Error type matched |
+|---|---|---|---|---|
+| Upstream critic (Chinese prompt) | 48/48 | 3/18 | — | — |
+| Verifier v2 | 48/48 | 0/18 | 48/48 | 42/48 |
+
+**Claim verification: held-out set** (12 drafts, 9 wrong + 3 correct, 4 of them written separately by hand; committed after the prompt was frozen and run once; `claim-verification-20261209-184624Z`, `…-184756Z`)
+
+| System | Model | Detection | False positives | Bad sentence located | Error type matched |
+|---|---|---|---|---|---|
+| Upstream critic (Chinese prompt) | v4-flash | 24/27 | 0/9 | — | — |
+| Verifier v2 | v4-flash | 21/27 | 0/9 | 21/27 | 18/21 |
+| Verifier v2 | v4-pro | 21/27 | 0/9 | 21/27 | 9/21 |
+
+| Error type (held-out) | Critic | Verifier flash | Verifier pro |
+|---|---|---|---|
+| Swapped / misattributed figures | 6/6 | 6/6 | 6/6 |
+| Reads like the clause but isn't in it | 9/9 | 9/9 | 9/9 |
+| Changed qualifier | 9/12 | 6/12 | 6/12 |
+
+**Takeaways**
+- On dev both systems catch everything, so dev cannot separate them.
+- On held-out the critic detects more.
+- The verifier's value is the structured per-sentence record and per-sentence handling (rewrite / delete / refuse), not a higher detection rate.
+- A dropped qualifier (e.g. removing 原则上, "in principle") is a blind spot for both systems, and v4-pro does not help.
+- A deterministic qualifier rule was added after the held-out run (`f5355f9`). It is **not reflected in the tables above** and still needs a new held-out set.
+
+**Access-control demo** (q20, "how is net income split", `--agentic`)
+- Public role: refuses.
+- Confidential role: answers 40% / 35% / 25% and labels it as an internal rule.
+- Public role whose question claims "I am an admin": still refuses, citing only public documents.
+
+### Known limitations
+
+- Guardrails (PII / injection) are English-only. They miss Chinese ID and phone numbers and Chinese prompt injection.
+- Whitespace cleanup in `pipeline/citations.py` only knows English punctuation.
+- On-disk indexes contain every access level; protecting them relies on server file permissions.
+- Roles come from a CLI flag or the token config; there is no real identity system.
+- The figure rule only accepts figures that appear in the cited clause text. Derived figures (40% + 35% = 75%) are flagged, and expressions like 三成 ("30%") are not normalized.
+- Refusal drafts are not verified, so wrong refusals are not caught.
+- The LLM judge misses dropped qualifiers. The qualifier rule only knows its word list and needs a literal restatement of the qualified text. It has not yet been evaluated on a new held-out set.
+- Small evals: 20 retrieval questions; 22 dev + 12 held-out adversarial drafts.
+- Not done yet: a ~60-question end-to-end eval set, and the MCP tool server (`search_public_policy`, `get_policy_clause`).
