@@ -10,9 +10,10 @@ from __future__ import annotations
 
 from functools import lru_cache
 from pathlib import Path
+from typing import Any
 
 from dotenv import load_dotenv
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 from pydantic_settings import (
     BaseSettings,
     PydanticBaseSettingsSource,
@@ -33,7 +34,13 @@ class AnthropicSettings(BaseModel):
 
 
 class OpenAISettings(BaseModel):
+    """``extra_body`` is merged into every Chat Completions request body. It lets
+    OpenAI-compatible endpoints (set ``OPENAI_BASE_URL``) receive vendor-specific
+    fields, e.g. ``{"thinking": {"type": "disabled"}}`` for DeepSeek, whose
+    thinking mode is on by default and spends ``max_tokens`` on reasoning."""
+
     model: str = "gpt-5.4"
+    extra_body: dict[str, Any] = Field(default_factory=dict)
 
 
 class GoogleSettings(BaseModel):

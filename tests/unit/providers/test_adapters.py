@@ -630,3 +630,60 @@ class TestOllamaProvider:
 
             with pytest.raises(ProviderAPIError):
                 await provider.complete([Message(role=Role.USER, content="test")])
+
+
+class TestOpenAIExtraBody:
+    """``openai.extra_body`` reaches the request (OpenAI-compatible vendors)."""
+
+    @staticmethod
+    def _ok_response() -> Response:
+        return Response(
+            status_code=200,
+            json={
+                "id": "chatcmpl-1",
+                "object": "chat.completion",
+                "created": 123456,
+                "model": "deepseek-v4-flash",
+                "choices": [
+                    {
+                        "index": 0,
+                        "message": {"role": "assistant", "content": "ok"},
+                        "finish_reason": "stop",
+                    }
+                ],
+                "usage": {"prompt_tokens": 3, "completion_tokens": 1, "total_tokens": 4},
+            },
+        )
+
+    @pytest.mark.asyncio
+    async def test_extra_body_is_sent(self, settings_no_retry: Settings) -> None:
+        import json
+
+        settings = settings_no_retry.model_copy(
+            update={
+                "openai": settings_no_retry.openai.model_copy(
+                    update={"extra_body": {"thinking": {"type": "disabled"}}}
+                )
+            }
+        )
+        provider = OpenAIProvider(settings)
+        with respx.mock(base_url="https://api.openai.com") as respx_mock:
+            route = respx_mock.post("/v1/chat/completions").mock(return_value=self._ok_response())
+            await provider.complete([Message(role=Role.USER, content="hi")])
+            body = json.loads(route.calls.last.request.content)
+        assert body["thinking"] == {"type": "disabled"}
+
+    @pytest.mark.asyncio
+    async def test_no_extra_body_by_default(self, settings_no_retry: Settings) -> None:
+        import json
+
+        provider = OpenAIProvider(settings_no_retry)
+        with respx.mock(base_url="https://api.openai.com") as respx_mock:
+            route = respx_mock.post("/v1/chat/completions").mock(return_value=self._ok_response())
+            await provider.complete([Message(role=Role.USER, content="hi")])
+            body = json.loads(route.calls.last.request.content)
+        assert "thinking" not in body
+
+    def test_extra_body_from_env(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        monkeypatch.setenv("AGENTIC_RAG_OPENAI__EXTRA_BODY", '{"thinking": {"type": "disabled"}}')
+        assert Settings().openai.extra_body == {"thinking": {"type": "disabled"}}

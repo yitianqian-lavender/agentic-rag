@@ -83,6 +83,7 @@ class OpenAIProvider:
                     messages=_to_chat_messages(messages, system),
                     max_tokens=max_tokens,
                     temperature=temperature,
+                    extra_body=self.settings.openai.extra_body or None,
                 )
 
                 text = response.choices[0].message.content or ""
@@ -137,6 +138,7 @@ class OpenAIProvider:
                     messages=_to_chat_messages(messages, system),
                     max_tokens=max_tokens,
                     temperature=temperature,
+                    extra_body=self.settings.openai.extra_body or None,
                     stream=True,
                     stream_options={"include_usage": True},
                 )
