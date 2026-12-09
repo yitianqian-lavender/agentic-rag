@@ -29,5 +29,6 @@
 - 用中文跟我说明每一处改动的原因和位置：面试要能讲清楚，我需要真正理解代码。
 - 每次改动后跑 `uv run pytest -q`、`uv run ruff check src tests`、`uv run mypy`。
 - 不要提交 `.env`，不要把密钥写进任何文件或输出。
+- 提交说明和 PR 描述里不加 `Co-Authored-By`、`Claude-Session` 等共同作者 / 署名行（用户级设置 `~/.claude/settings.json` 已关闭 attribution）。
 - 每完成一步，在 `docs/DEVLOG.zh.md` 按现有格式追加一节（做了什么、为什么、实测结果、问题与修复、提交号），只写实测数字；“已知限制”有变化时同步更新。
 - 已知的上游限制：guardrails（PII / 注入检测）只针对英文；`pipeline/citations.py` 的清理正则只认英文标点。
