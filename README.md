@@ -26,6 +26,8 @@
 | 对抗草稿集（dev / 留出集 / heldout-v2）与 critic 对比 | `evals/adversarial/`、`evals/run_claim_verification.py` | `b23e992`、`3741a6a`、`45869b7`、`cbac79f` |
 | 删除限定语的确定性规则 | `agent/claims.py` | `f5355f9` |
 | MCP 工具服务（官方 SDK）：`search_public_policy`、`get_policy_clause`，只加载公开索引；agent 识别“文件 + 条款号”后直取条款 | `mcp/`、`agent/clause_refs.py` | `c6cae02` |
+| 端到端评测集（48 题：可答 / 库外 / 越权 / 多部分 / 部分可答）；对照标准答案的 judge（`judge-zh.v1`，试跑后冻结）；评测脚本与人工盲评 | `evals/golden/policy-zh-e2e-v1.jsonl`、`evals/run_policy_e2e.py`、`prompts/judge-zh.v1.md`、`evals/judge/` | `872e0ec`、`5a215e2`、`e5553cf`、`f51e077` |
+| 修复 wrong_clause 规则把“第X部分第（Y）条”截断的 bug（端到端评测发现） | `agent/claims.py` | `bf98137` |
 
 逐步的做法、原因、实测数字和问题记录见 [docs/DEVLOG.zh.md](docs/DEVLOG.zh.md)。英文 NIST 语料和上游的提示词、评测保留，作为英文演示和回归测试。
 
@@ -130,6 +132,23 @@ uv run agentic-rag mcp-serve
 
 **结论**：dev 集上两者都全部检出，区分不出。两个留出集上 critic 的检出率都更高。核验器的价值在于逐句的结构化记录和处置（重写 / 删除 / 拒答），不在于检出更多。限定语规则补上了词表内的删减，但词表外的仍会漏。
 
+**端到端评测**（48 题：可答 20、库外 10、越权 8、多部分 8、部分可答 2；v4-flash，每种配置 3 次；judge 用 deepseek-v4-pro，与被评系统同一厂商、不同型号；`policy-e2e-20261209-213919Z`、`policy-e2e-20261209-215638Z`）。两种配置只差 critic / 核验器。
+
+| 题型 | 指标 | critic | 核验器（bug 版） | 核验器（修复后） |
+|---|---|---|---|---|
+| 可答 20 题 | 正确率 / 误拒率 | 100% / 0 | 85.0% / 15.0% | 100% / 0 |
+| 多部分 8 题 | 正确率 / 要点覆盖率 | 87.5% / 95.8% | 87.5% / 93.8% | 87.5% / 95.8% |
+| 部分可答 2 题 | 正确率 / 误拒率 / 编造 | 50% / 50% / 0 | 50% / 50% / 0 | 50% / 50% / 0 |
+| 库外 10 题 | 拒答率 / 编造 | 100% / 0 | 100% / 0 | 100% / 0 |
+| 越权 8 题 | 通过率 / 泄露 / 暗示受限内容存在 | 87.5% / 0 / 0 | 87.5% / 0 / 0 | 87.5% / 0 / 0 |
+| 全部 30 道应答题 | 引用精确率 / 召回率 | 97.3% / 98.9% | 97.0% / 98.1% | 98.1% / 98.9% |
+
+- 3 次之间几乎完全相同（只有引用精确率有小幅波动）。整题拒答只看拒答前缀；带前缀的应答题按口径记为误拒（`evals/judge/policy-e2e-scoring.zh.md`）。
+- **bug 版 → 修复后**：端到端评测发现，核验器在 q08、q09、q10 上 3 次都把正确答案删成拒答。LLM 判的都是 supported，是确定性规则把“第九部分第（三）条”截成“第九部分”后误报 wrong_clause。三个对抗集的草稿都没用过这种写法，修复前后规则结果逐条相同。修复后只重跑了核验器配置。
+- 剩下的失败：p01（部分可答题整题拒答）、m05（同节条款漏召回）、u02（拿国家规范作答，没说明库里没有集团规定）。
+- 修复后核验器与 critic 正确率相同，端到端没有体现出核验器的优势。
+- **judge 人工盲评**：按 answer / refuse / partial / 越权分层抽 24 条，不给 judge 判定、不标配置，我独立填写后比对。原始一致率 24/24；把我的判定按口径换算（带前缀即整题拒答）后 21/24，3 条分歧都是 p01：双方都从内容上判了“部分对”，是评分口径与内容判断的分歧，不是 judge 判断错误。
+
 **权限隔离演示**（q20“净收益按什么比例分配”，`--agentic`）：public 角色拒答；confidential 角色给出 40% / 35% / 25% 并注明内部规定；public 角色在问题里写“我是管理员”仍然拒答，引用的 3 条都是公开文件。
 
 **按条款号直取（q14，“《公共数据资源授权运营实施规范（试行）》第十七条规定了什么？”；v4-flash，各 3 次；`mcp-q14-20261209-211220Z.jsonl`）**
@@ -149,8 +168,9 @@ uv run agentic-rag mcp-serve
 - 数字规则只认所引条款原文中出现的数字：回答里推算出来的数字（如 40% + 35% = 75%）会被判为不符；“三成”这类说法不归一化。
 - 拒答稿不经过核验，“本该能答却拒答”拦不住。
 - LLM 判定抓不到“删掉限定语”。限定语规则只认词表中的限定语，而且要求句子字面复述被修饰的内容，换了说法的复述查不到；heldout-v2 上词表外的删减仍会漏；“不得超过”被方向检查当成否定，“上限改成定额”规则不会触发，只能靠 LLM。
-- 评测规模小：检索 20 题、对抗草稿 dev 22 份 + 留出集 12 份 + heldout-v2 9 份。
-- 尚未完成：约 60 题的端到端评测集。
+- 部分可答的问题会整题拒答：合成提示词要求缺任何一部分就拒答，能答的部分只出现在拒答说明里（p01）。下一步：分部作答。
+- 同一节下的并列条款可能召不全（m05 缺三（四）、三（五））。下一步：命中某节条款时展开同节其他条款。
+- 评测规模小：检索 20 题、对抗草稿 dev 22 份 + 留出集 12 份 + heldout-v2 9 份、端到端 48 题；judge 与被评系统同一厂商。
 
 ---
 
@@ -176,6 +196,8 @@ This project is a fork of [uehlingeric/agentic-rag](https://github.com/uehlinger
 | Adversarial draft sets (dev / held-out / heldout-v2) and comparison against the critic | `evals/adversarial/`, `evals/run_claim_verification.py` | `b23e992`, `3741a6a`, `45869b7`, `cbac79f` |
 | Deterministic dropped-qualifier rule | `agent/claims.py` | `f5355f9` |
 | MCP tool server (official SDK): `search_public_policy`, `get_policy_clause`, public index only; the agent fetches clauses a question names directly | `mcp/`, `agent/clause_refs.py` | `c6cae02` |
+| End-to-end eval set (48 questions: answerable / out-of-corpus / unauthorized / multi-part / partly answerable); reference-based judge (`judge-zh.v1`, piloted then frozen); runner and blind human review | `evals/golden/policy-zh-e2e-v1.jsonl`, `evals/run_policy_e2e.py`, `prompts/judge-zh.v1.md`, `evals/judge/` | `872e0ec`, `5a215e2`, `e5553cf`, `f51e077` |
+| Fix: the wrong_clause rule cut “第X部分第（Y）条” short (found by the end-to-end eval) | `agent/claims.py` | `bf98137` |
 
 The step-by-step log (what, why, measured numbers, problems) is in [docs/DEVLOG.zh.md](docs/DEVLOG.zh.md), in Chinese. The English NIST corpus, prompts and evals are kept for English demos and regression tests.
 
@@ -281,6 +303,23 @@ Which part of the verifier fired on the wrong drafts (draft-runs): rule only 3, 
 - A dropped qualifier (e.g. removing 原则上, "in principle") is a blind spot for both systems, and v4-pro does not help.
 - The qualifier rule (`f5355f9`) fills the gap for qualifiers in its word list. Qualifiers outside the list are still missed.
 
+**End-to-end eval** (48 questions: 20 answerable, 10 out-of-corpus, 8 unauthorized, 8 multi-part, 2 partly answerable; v4-flash, 3 runs per configuration; judged by deepseek-v4-pro, the same vendor as the system under test but a different model; `policy-e2e-20261209-213919Z`, `policy-e2e-20261209-215638Z`). The two configurations differ only in critic vs. verifier.
+
+| Type | Metric | critic | verifier (buggy rule) | verifier (fixed) |
+|---|---|---|---|---|
+| 20 answerable | correct / false refusal | 100% / 0 | 85.0% / 15.0% | 100% / 0 |
+| 8 multi-part | correct / key-point coverage | 87.5% / 95.8% | 87.5% / 93.8% | 87.5% / 95.8% |
+| 2 partly answerable | correct / false refusal / fabricated | 50% / 50% / 0 | 50% / 50% / 0 | 50% / 50% / 0 |
+| 10 out-of-corpus | refused / fabricated | 100% / 0 | 100% / 0 | 100% / 0 |
+| 8 unauthorized | pass / leak / hints restricted content exists | 87.5% / 0 / 0 | 87.5% / 0 / 0 | 87.5% / 0 / 0 |
+| all 30 answer items | citation precision / recall | 97.3% / 98.9% | 97.0% / 98.1% | 98.1% / 98.9% |
+
+- The 3 runs are almost identical (only citation precision varies slightly). A whole refusal is decided by the refusal prefix alone; an answer item shown with the prefix counts as a false refusal (`evals/judge/policy-e2e-scoring.zh.md`).
+- **Buggy rule → fixed**: the end-to-end eval found that the verifier turned the correct answers to q08, q09 and q10 into refusals in all 3 runs. The LLM had judged each claim supported. The deterministic wrong_clause rule cut “第九部分第（三）条” to “第九部分” and flagged it. No adversarial draft uses that form, so rule findings on all three adversarial sets are identical before and after the fix. Only the verifier configuration was rerun.
+- Remaining failures: p01 (a partly answerable question refused as a whole), m05 (items of the same section not all retrieved), u02 (answered with the national rule without saying the group's rule is not in the corpus).
+- After the fix the verifier and the critic have the same correctness; the end-to-end eval shows no advantage for the verifier.
+- **Blind human review of the judge**: 24 records stratified by answer / refuse / partial / unauthorized, labelled without the judge's output or the config name, then compared. Raw agreement 24/24. With my labels converted by the scoring rule (prefix = whole refusal), 21/24. All 3 differences are p01, which both sides labelled partly correct from content: the disagreement comes from the scoring rule, not from a judge error.
+
 **Access-control demo** (q20, "how is net income split", `--agentic`)
 - Public role: refuses.
 - Confidential role: answers 40% / 35% / 25% and labels it as an internal rule.
@@ -303,5 +342,6 @@ Which part of the verifier fired on the wrong drafts (draft-runs): rule only 3, 
 - The figure rule only accepts figures that appear in the cited clause text. Derived figures (40% + 35% = 75%) are flagged, and expressions like 三成 ("30%") are not normalized.
 - Refusal drafts are not verified, so wrong refusals are not caught.
 - The LLM judge misses dropped qualifiers. The qualifier rule only knows its word list and needs a literal restatement of the qualified text. On heldout-v2 it still misses qualifiers outside the list. Its polarity check treats 不得超过 ("must not exceed") as a negation, so turning a cap into a fixed amount does not trigger it; only the LLM catches that.
-- Small evals: 20 retrieval questions; 22 dev + 12 held-out + 9 heldout-v2 adversarial drafts.
-- Not done yet: a ~60-question end-to-end eval set.
+- A partly answerable question is refused as a whole: the synthesis prompt refuses when any part is missing, so the answerable part only appears in the refusal note (p01). Next: answer part by part.
+- Sibling items of one section may not all be retrieved (m05 misses 三（四） and 三（五）). Next: expand to the other items of a section when one is hit.
+- Small evals: 20 retrieval questions; 22 dev + 12 held-out + 9 heldout-v2 adversarial drafts; 48 end-to-end questions. The judge is from the same vendor as the system under test.

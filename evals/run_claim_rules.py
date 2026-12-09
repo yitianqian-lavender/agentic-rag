@@ -10,7 +10,6 @@ the current one. Reports, per split, how many error drafts and correct drafts
 the rules flag, and every draft whose findings changed.
 """
 
-
 from __future__ import annotations
 
 import json
