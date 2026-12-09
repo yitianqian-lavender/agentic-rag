@@ -22,6 +22,7 @@ from __future__ import annotations
 import re
 from collections.abc import Sequence
 from dataclasses import dataclass
+from itertools import pairwise
 
 from agentic_rag.retrieval.base import ChunkRecord, clause_display
 
@@ -292,4 +293,91 @@ def rule_findings(
             findings.append(
                 RuleFinding("wrong_clause", f"正文写的是《{name}》{clause}，但引用标记指向别的条款")
             )
+
+    findings.extend(_dropped_qualifiers(span.text, cited))
+    return findings
+
+
+# --- dropped qualifiers -----------------------------------------------------------
+
+# (group, triggers found in the clause, wordings that keep it in the sentence).
+# A trigger "modifies" the text that follows it up to the next punctuation mark.
+QUALIFIERS: tuple[tuple[str, tuple[str, ...], tuple[str, ...]], ...] = (
+    ("原则上", ("原则上",), ("原则上", "一般情况下", "通常情况下")),
+    # The clause's scope is "授权范围内已交付的…"; keeping "交付" keeps the scope.
+    ("授权范围", ("授权范围内",), ("授权范围", "交付")),
+    ("有条件", ("有条件",), ("有条件", "一定条件", "符合条件", "附条件")),
+    ("探索", ("探索",), ("探索", "试点", "尝试")),
+    ("鼓励", ("鼓励",), ("鼓励", "支持", "倡导", "提倡")),
+    ("可", ("可参考", "可申请"), ("可", "允许")),
+    ("一般", ("一般",), ("一般", "通常", "原则上")),
+    (
+        "上限",
+        ("不得超过", "不超过"),
+        ("不得超过", "不超过", "不高于", "以内", "以下", "最多", "至多", "上限"),
+    ),
+)
+_SEGMENT_END = re.compile(r"[，,。；;：:、\n（(]")
+_CLAUSE_START = re.compile(r"[，,。；;：:\n]")
+_NEGATION = re.compile(r"不得|不能|不可|不应|禁止|严禁|不予")
+_MIN_SEGMENT = 4  # content chars; shorter modified text is too generic to match
+_OVERLAP = 0.6  # share of the segment's character bigrams the sentence must repeat
+
+
+def _bigrams(text: str) -> set[str]:
+    chars = _CONTENT.findall(_MARKER.sub("", text))
+    return {a + b for a, b in pairwise(chars)}
+
+
+def _restates(sentence: str, segment: str, local: str) -> bool:
+    """Does ``sentence`` repeat the text a qualifier modifies?
+
+    ``local`` is the clause text from the previous punctuation mark to the end
+    of ``segment``. The sentence must have the same polarity (a prohibition
+    restates a prohibition, not an encouragement). Then, with figures: one of
+    the segment's figures appears in the sentence; without: at least 60% of
+    the segment's character bigrams appear in it.
+    """
+    if bool(_NEGATION.search(sentence)) != bool(_NEGATION.search(local)):
+        return False
+    figures = number_tokens(segment)
+    if figures:
+        return bool(figures & number_tokens(sentence))
+    if _content_len(segment) < _MIN_SEGMENT:
+        return False
+    grams = _bigrams(segment)
+    return bool(grams) and len(grams & _bigrams(sentence)) / len(grams) >= _OVERLAP
+
+
+def _dropped_qualifiers(sentence: str, cited: Sequence[ChunkRecord]) -> list[RuleFinding]:
+    """qualifier_changed when a cited clause qualifies some text, the sentence
+    restates that text, and the sentence has no wording of the qualifier."""
+    findings: list[RuleFinding] = []
+    for group, triggers, keeps in QUALIFIERS:
+        if any(k in sentence for k in keeps):
+            continue
+        for chunk in cited:
+            text = normalize_numbers(chunk.text)
+            hit = None
+            for trigger in triggers:
+                for m in re.finditer(re.escape(trigger), text):
+                    rest = text[m.end() :]
+                    end = _SEGMENT_END.search(rest)
+                    segment = rest[: end.start()] if end else rest
+                    starts = list(_CLAUSE_START.finditer(text, 0, m.start()))
+                    local = text[starts[-1].end() if starts else 0 : m.end() + len(segment)]
+                    if _restates(normalize_numbers(sentence), segment, local):
+                        hit = (trigger, segment)
+                        break
+                if hit:
+                    break
+            if hit:
+                trigger, segment = hit
+                findings.append(
+                    RuleFinding(
+                        "qualifier_changed",
+                        f"所引条款写的是“{trigger}{segment}”，句子复述了这部分却没有“{group}”的限定",
+                    )
+                )
+                break
     return findings

@@ -137,7 +137,7 @@ def test_number_rule_accepts_chinese_numerals_and_flags_wrong_figure() -> None:
 
 
 def test_number_rule_uses_all_citations_of_the_sentence_together() -> None:
-    claim = _span("期限不超过5年，净收益的35%上缴集团（内部规定）[1][2]。", (1, 2))
+    claim = _span("期限原则上不超过5年，净收益的35%上缴集团（内部规定）[1][2]。", (1, 2))
     assert rule_findings(claim, [TERM, PRICE], [TERM, PRICE], labelled_docs=set()) == []
 
 
@@ -159,10 +159,10 @@ def test_internal_label_required_once_per_document() -> None:
 
 
 def test_wrong_clause_label_is_flagged() -> None:
-    claim = _span("《实施规范》第十七条规定运营期限不超过5年[1]。", (1,))
+    claim = _span("《实施规范》第十七条规定运营期限原则上不超过5年[1]。", (1,))
     findings = rule_findings(claim, [TERM], [TERM], labelled_docs=set())
     assert [f.error_type for f in findings] == ["wrong_clause"]
-    right = _span("《实施规范》第十四条规定运营期限不超过5年[1]。", (1,))
+    right = _span("《实施规范》第十四条规定运营期限原则上不超过5年[1]。", (1,))
     assert rule_findings(right, [TERM], [TERM], labelled_docs=set()) == []
 
 
@@ -176,3 +176,88 @@ def test_short_bare_answer_merges_with_the_cited_sentence() -> None:
     assert [(s.text, s.markers) for s in spans] == [
         ("不可以。不得采取“一揽子授权”方式收集个人信息[1]。", (1,))
     ]
+
+
+# --- dropped qualifiers -----------------------------------------------------------
+
+
+def test_dropped_qualifier_with_figure_is_flagged() -> None:
+    findings = rule_findings(
+        _span("运营期限最长不超过5年[1]。", (1,)), [TERM], [TERM], labelled_docs=set()
+    )
+    assert [f.error_type for f in findings] == ["qualifier_changed"]
+    assert "原则上" in findings[0].detail
+
+
+def test_kept_or_synonymous_qualifier_passes() -> None:
+    for text in ("运营期限原则上最长不超过5年[1]。", "运营期限一般情况下最长不超过五年[1]。"):
+        assert rule_findings(_span(text, (1,)), [TERM], [TERM], labelled_docs=set()) == []
+
+
+def test_unrelated_sentence_is_not_a_restatement() -> None:
+    # Cites the clause but does not restate what 原则上 modifies (the 5-year term).
+    text = "授权运营协议应当明确运营期限[1]。"
+    assert rule_findings(_span(text, (1,)), [TERM], [TERM], labelled_docs=set()) == []
+
+
+def test_opposite_polarity_is_not_a_restatement() -> None:
+    clause = chunk(
+        "p6",
+        "第六条 运营机构不得直接或间接参与授权范围内已交付的公共数据产品和服务再开发。"
+        "鼓励其他经营主体对运营机构交付的公共数据产品和服务再开发。",
+        clause="第六条",
+    )
+    prohibition = "运营机构不得直接或间接参与授权范围内已交付的公共数据产品和服务再开发[1]。"
+    assert rule_findings(_span(prohibition, (1,)), [clause], [clause], labelled_docs=set()) == []
+    dropped_scope = "运营机构不得直接或间接参与公共数据产品和服务的再开发[1]。"
+    found = rule_findings(_span(dropped_scope, (1,)), [clause], [clause], labelled_docs=set())
+    assert [f.error_type for f in found] == ["qualifier_changed"]
+
+
+def _corpus_chunks() -> dict[str, ChunkRecord]:
+    from pathlib import Path
+
+    from agentic_rag.ingest.policy import build_chunk_rows, load_policy_doc
+
+    root = Path(__file__).resolve().parents[3] / "corpus" / "policy"
+    docs = [load_policy_doc(p) for p in sorted(root.glob("*.md"))]
+    return {
+        c.chunk_id: c for c in (ChunkRecord.from_json(r) for d in docs for r in build_chunk_rows(d))
+    }
+
+
+def _qualifier_hits(draft: str, ctx: list[ChunkRecord]) -> list[str]:
+    labelled: set[str] = set()
+    hits: list[str] = []
+    for s in split_claims(draft):
+        cited = [ctx[n - 1] for n in s.markers if 1 <= n <= len(ctx)]
+        hits += [
+            f.detail
+            for f in rule_findings(s, cited, ctx, labelled_docs=labelled)
+            if f.error_type == "qualifier_changed"
+        ]
+    return hits
+
+
+def test_no_qualifier_false_positive_on_any_correct_draft_or_reference_answer() -> None:
+    """Zero-false-positive gate the rule was tuned against: every correct
+    adversarial draft (dev + old held-out) and every golden reference answer."""
+    import json
+    from pathlib import Path
+
+    repo = Path(__file__).resolve().parents[3]
+    chunks = _corpus_chunks()
+    by_clause = {(c.doc_id, c.clause): c for c in chunks.values()}
+
+    for line in (repo / "evals/adversarial/policy-claims-v1.jsonl").read_text().splitlines():
+        item = json.loads(line)
+        if item["label"] == "correct":
+            ctx = [chunks[c] for c in item["context"]]
+            assert _qualifier_hits(item["draft"], ctx) == [], item["id"]
+
+    for line in (repo / "evals/golden/policy-zh-v1.jsonl").read_text().splitlines():
+        row = json.loads(line)
+        ctx = [by_clause[(c["doc"], c["section"])] for c in row["source_citations"]]
+        marks = "".join(f"[{i + 1}]" for i in range(len(ctx)))
+        draft = row["reference_answer"].rstrip("。") + marks + "。"
+        assert _qualifier_hits(draft, ctx) == [], row["id"]
