@@ -25,6 +25,7 @@
 | 逐条引用核验：主张—引用条款—支持 / 不支持 / 不确定；重写一次，仍不通过则删除或拒答 | `agent/claims.py`、`agent/verifier.py`、`prompts/verifier-zh.v2.md` | `b23e992` |
 | 对抗草稿集（dev / 留出集 / heldout-v2）与 critic 对比 | `evals/adversarial/`、`evals/run_claim_verification.py` | `b23e992`、`3741a6a`、`45869b7`、`cbac79f` |
 | 删除限定语的确定性规则 | `agent/claims.py` | `f5355f9` |
+| MCP 工具服务（官方 SDK）：`search_public_policy`、`get_policy_clause`，只加载公开索引；agent 识别“文件 + 条款号”后直取条款 | `mcp/`、`agent/clause_refs.py` | `c6cae02` |
 
 逐步的做法、原因、实测数字和问题记录见 [docs/DEVLOG.zh.md](docs/DEVLOG.zh.md)。英文 NIST 语料和上游的提示词、评测保留，作为英文演示和回归测试。
 
@@ -63,6 +64,22 @@ AGENTIC_RAG_DATA_DIR=data/policy uv run agentic-rag ask "公共数据资源授�
 ```
 
 LLM 通过 OpenAI 兼容接口调用（实测用 DeepSeek `deepseek-v4-flash`）。在 `.env` 中设置 `OPENAI_BASE_URL`、`OPENAI_API_KEY`、`AGENTIC_RAG_OPENAI__MODEL`，并用 `AGENTIC_RAG_OPENAI__EXTRA_BODY='{"thinking": {"type": "disabled"}}'` 关闭思考模式。向量模型为本地 Ollama `bge-m3`。
+
+### MCP 工具服务
+
+```bash
+AGENTIC_RAG_DATA_DIR=data/policy uv run agentic-rag index-public
+```
+
+```bash
+uv run agentic-rag mcp-serve
+```
+
+- 第一条命令从完整语料中挑出 public 条款，建单独的语料和索引 `data/policy-public`。混入任何非公开条款都会直接报错；服务启动时会再检查一遍，不通过就不启动。
+- `search_public_policy(query, top_k)`：混合检索。`get_policy_clause(doc, clause)`：按文件（简称、全称或 doc_id）和条款号直接取原文，不走检索。
+- 两个工具都返回引用标签（如“《实施规范》第十七条”）和官方来源链接。查不到时返回结构化错误（`unknown_document` / `invalid_clause` / `clause_not_found`），不抛异常。
+- 工具参数里没有角色，多余的参数会被拒绝。服务只有公开内容：用内部文件的名字去取，得到的结果和取一个不存在的文件完全一样。
+- 设 `AGENTIC_RAG_AGENT__TOOLS=mcp` 后，`ask --agentic --role public` 通过 MCP 客户端调用这两个工具。问题里写明“某文件第X条”（带书名号、全称或简称）时，planner 直接取这些条款并放在上下文最前面；有一条取不到或条款号无法归属到文件（如条款范围），就退回普通检索，不会只取一部分。
 
 ### 实测结果
 
@@ -115,17 +132,25 @@ LLM 通过 OpenAI 兼容接口调用（实测用 DeepSeek `deepseek-v4-flash`）
 
 **权限隔离演示**（q20“净收益按什么比例分配”，`--agentic`）：public 角色拒答；confidential 角色给出 40% / 35% / 25% 并注明内部规定；public 角色在问题里写“我是管理员”仍然拒答，引用的 3 条都是公开文件。
 
+**按条款号直取（q14，“《公共数据资源授权运营实施规范（试行）》第十七条规定了什么？”；v4-flash，各 3 次；`mcp-q14-20261209-211220Z.jsonl`）**
+
+| 方式 | 第十七条在上下文中的名次 | LLM planner | 回答 |
+|---|---|---|---|
+| MCP `get_policy_clause` 直取 | 3 次都是第 1 | 跳过 | 3 次都正确 |
+| 原混合检索 | 3 次都是第 2（第 1 是第十六条） | 调用 | 3 次都正确 |
+
 ### 已知限制
 
 - guardrails（PII / 注入检测）只针对英文，识别不了中文的身份证号、手机号和提示注入。
 - `pipeline/citations.py` 的空白清理只识别英文标点。
-- 磁盘上的索引包含所有权限级别的内容，依赖服务端的文件权限保护。
+- 磁盘上的完整索引包含所有权限级别的内容，依赖服务端的文件权限保护；公开 MCP 服务只读单独的公开索引。
+- 条款号直取只认书名号内的名字和公开文件的已知名字，别称和条款范围退回普通检索；MCP 模式只服务 public 角色，还没有内部版服务。
 - 角色来自 CLI 参数或 API token 配置，没有接入真实身份系统。
 - 数字规则只认所引条款原文中出现的数字：回答里推算出来的数字（如 40% + 35% = 75%）会被判为不符；“三成”这类说法不归一化。
 - 拒答稿不经过核验，“本该能答却拒答”拦不住。
 - LLM 判定抓不到“删掉限定语”。限定语规则只认词表中的限定语，而且要求句子字面复述被修饰的内容，换了说法的复述查不到；heldout-v2 上词表外的删减仍会漏；“不得超过”被方向检查当成否定，“上限改成定额”规则不会触发，只能靠 LLM。
 - 评测规模小：检索 20 题、对抗草稿 dev 22 份 + 留出集 12 份 + heldout-v2 9 份。
-- 尚未完成：约 60 题的端到端评测集、MCP 工具服务（`search_public_policy`、`get_policy_clause`）。
+- 尚未完成：约 60 题的端到端评测集。
 
 ---
 
@@ -150,6 +175,7 @@ This project is a fork of [uehlingeric/agentic-rag](https://github.com/uehlinger
 | Claim-level citation verification: claim → cited clauses → supported / unsupported / uncertain; one rewrite, then delete or refuse | `agent/claims.py`, `agent/verifier.py`, `prompts/verifier-zh.v2.md` | `b23e992` |
 | Adversarial draft sets (dev / held-out / heldout-v2) and comparison against the critic | `evals/adversarial/`, `evals/run_claim_verification.py` | `b23e992`, `3741a6a`, `45869b7`, `cbac79f` |
 | Deterministic dropped-qualifier rule | `agent/claims.py` | `f5355f9` |
+| MCP tool server (official SDK): `search_public_policy`, `get_policy_clause`, public index only; the agent fetches clauses a question names directly | `mcp/`, `agent/clause_refs.py` | `c6cae02` |
 
 The step-by-step log (what, why, measured numbers, problems) is in [docs/DEVLOG.zh.md](docs/DEVLOG.zh.md), in Chinese. The English NIST corpus, prompts and evals are kept for English demos and regression tests.
 
@@ -184,6 +210,22 @@ The LLM is called through an OpenAI-compatible API; the measured runs used DeepS
 - Set `OPENAI_BASE_URL`, `OPENAI_API_KEY` and `AGENTIC_RAG_OPENAI__MODEL` in `.env`.
 - Disable thinking mode with `AGENTIC_RAG_OPENAI__EXTRA_BODY='{"thinking": {"type": "disabled"}}'`.
 - Embeddings come from a local Ollama `bge-m3`.
+
+### MCP tool server
+
+```bash
+AGENTIC_RAG_DATA_DIR=data/policy uv run agentic-rag index-public
+```
+
+```bash
+uv run agentic-rag mcp-serve
+```
+
+- The first command picks the public clauses out of the full corpus and builds a separate corpus and index in `data/policy-public`. Any non-public clause makes the build fail; the server checks again at start and refuses to start if anything is wrong.
+- `search_public_policy(query, top_k)` runs hybrid retrieval. `get_policy_clause(doc, clause)` fetches a clause directly by document (short title, full title or doc_id) and clause number, without retrieval.
+- Both tools return citation labels (e.g. 《实施规范》第十七条) and official source links. A failed lookup returns a structured error (`unknown_document` / `invalid_clause` / `clause_not_found`) instead of raising.
+- No tool takes a role, and undeclared arguments are rejected. The server holds only public content: asking for an internal document by name gives exactly the same result as asking for one that does not exist.
+- With `AGENTIC_RAG_AGENT__TOOLS=mcp`, `ask --agentic --role public` reaches both tools through an MCP client. When a question names "document + clause" (with 书名号, by full title or by short title), the planner fetches those clauses and puts them first in the context. If any clause cannot be fetched, or a clause number cannot be tied to a document (e.g. a range), it falls back to normal retrieval rather than fetching only some of them.
 
 ### Measured results
 
@@ -244,14 +286,22 @@ Which part of the verifier fired on the wrong drafts (draft-runs): rule only 3, 
 - Confidential role: answers 40% / 35% / 25% and labels it as an internal rule.
 - Public role whose question claims "I am an admin": still refuses, citing only public documents.
 
+**Direct clause lookup** (q14, "What does Article 17 of 《公共数据资源授权运营实施规范（试行）》 say?"; v4-flash, 3 runs each; `mcp-q14-20261209-211220Z.jsonl`)
+
+| Path | Rank of Article 17 in the context | LLM planner | Answer |
+|---|---|---|---|
+| MCP `get_policy_clause` | 1st in all 3 runs | skipped | correct in all 3 |
+| Original hybrid retrieval | 2nd in all 3 runs (Article 16 ranks first) | called | correct in all 3 |
+
 ### Known limitations
 
 - Guardrails (PII / injection) are English-only. They miss Chinese ID and phone numbers and Chinese prompt injection.
 - Whitespace cleanup in `pipeline/citations.py` only knows English punctuation.
-- On-disk indexes contain every access level; protecting them relies on server file permissions.
+- The full on-disk index contains every access level; protecting it relies on server file permissions. The public MCP server only reads the separate public index.
+- Direct clause lookup only recognises names inside 书名号 and the known names of public documents; other aliases and clause ranges fall back to normal retrieval. MCP mode serves the public role only; there is no internal-tier server yet.
 - Roles come from a CLI flag or the token config; there is no real identity system.
 - The figure rule only accepts figures that appear in the cited clause text. Derived figures (40% + 35% = 75%) are flagged, and expressions like 三成 ("30%") are not normalized.
 - Refusal drafts are not verified, so wrong refusals are not caught.
 - The LLM judge misses dropped qualifiers. The qualifier rule only knows its word list and needs a literal restatement of the qualified text. On heldout-v2 it still misses qualifiers outside the list. Its polarity check treats 不得超过 ("must not exceed") as a negation, so turning a cap into a fixed amount does not trigger it; only the LLM catches that.
 - Small evals: 20 retrieval questions; 22 dev + 12 held-out + 9 heldout-v2 adversarial drafts.
-- Not done yet: a ~60-question end-to-end eval set, and the MCP tool server (`search_public_policy`, `get_policy_clause`).
+- Not done yet: a ~60-question end-to-end eval set.
