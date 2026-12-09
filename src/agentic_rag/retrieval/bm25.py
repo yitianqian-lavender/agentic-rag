@@ -172,6 +172,11 @@ class BM25Index:
         count = cursor.fetchone()
         return count[0] if count else 0
 
+    def max_access_rank(self) -> int:
+        """Highest access rank stored in the index (-1 when empty)."""
+        row = self._conn.execute("SELECT MAX(access_rank) FROM chunks").fetchone()
+        return -1 if row is None or row[0] is None else int(row[0])
+
     def close(self) -> None:
         """Close the database connection."""
         self._conn.close()

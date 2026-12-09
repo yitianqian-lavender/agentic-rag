@@ -100,6 +100,9 @@ class AgentState(TypedDict):
     # verifier.Verification rounds (policy-zh); typed Any to avoid an import
     # cycle (verifier imports this module).
     verifications: Annotated[tuple[Any, ...], operator.add]
+    # ScoredChunks fetched directly by clause number (MCP get_policy_clause);
+    # placed first in the context ahead of the retrieved chunks.
+    pinned: tuple[Any, ...]
 
 
 def initial_state(question: str) -> AgentState:
@@ -117,6 +120,7 @@ def initial_state(question: str) -> AgentState:
         usage=Usage.zero(),
         trace=(),
         verifications=(),
+        pinned=(),
     )
 
 

@@ -280,10 +280,42 @@ def ask(
         typer.secho(f"[role {role}]", fg="bright_black", err=True)
 
     async def _run_agentic() -> None:
+        from contextlib import AsyncExitStack
+
         from agentic_rag.agent.graph import AgenticPipeline
         from agentic_rag.agent.state import trace_to_json
 
-        agent_pipeline = AgenticPipeline(retriever, reranker, llm, settings)
+        async with AsyncExitStack() as stack:
+            if settings.agent.tools == "mcp":
+                # The public MCP server holds public clauses only; other roles
+                # keep the in-process role-scoped retriever.
+                if role != "public":
+                    raise typer.BadParameter(
+                        "agent.tools=mcp uses the public policy MCP server; only --role public."
+                    )
+                from agentic_rag.mcp.client import PolicyMcpClient
+
+                tools = await stack.enter_async_context(PolicyMcpClient.connect())
+                agent_pipeline = AgenticPipeline(tools, reranker, llm, settings, tools=tools)
+                await _run_agent_pipeline(agent_pipeline, trace_to_json)
+                if not json_out:
+                    for call in tools.calls:
+                        args = ", ".join(f"{k}={v!r}" for k, v in call["arguments"].items())
+                        outcome = (
+                            f"found={call['found']}"
+                            if "found" in call
+                            else f"{len(call['results'])} results"
+                        )
+                        typer.secho(
+                            f"[mcp] {call['tool']}({args}) -> {outcome}",
+                            fg="bright_black",
+                            err=True,
+                        )
+            else:
+                agent_pipeline = AgenticPipeline(retriever, reranker, llm, settings)
+                await _run_agent_pipeline(agent_pipeline, trace_to_json)
+
+    async def _run_agent_pipeline(agent_pipeline: Any, trace_to_json: Any) -> None:
 
         use_guardrails = settings.guardrails.enabled and not no_guardrails
         if use_guardrails:
@@ -739,6 +771,62 @@ def ingest_policy(
             f"  {doc.meta.doc_id}: {len(doc.clauses)} clauses, access={doc.meta.access_level}{flag}"
         )
     typer.echo(f"Ingested {len(docs)} policy documents, {total} chunks -> {chunks_path}")
+
+
+@app.command("index-public")
+def index_public(
+    out_dir: str = typer.Option(
+        "", "--out", help="Output data dir (default: mcp.data_dir, i.e. data/policy-public)."
+    ),
+    force: bool = typer.Option(False, "--force", help="Re-embed everything."),
+) -> None:
+    """Build the public-only corpus + index the public MCP server loads.
+
+    Reads {data_dir}/corpus (use AGENTIC_RAG_DATA_DIR=data/policy), keeps only
+    access_level == "public" clauses, and writes {out}/corpus and {out}/index.
+    Fails closed: the builder refuses any non-public row and re-checks both
+    indexes after writing them.
+    """
+    import json
+    from pathlib import Path
+
+    from agentic_rag.config import get_settings
+    from agentic_rag.mcp.public_index import (
+        NonPublicContentError,
+        build_public_index,
+        read_rows,
+        select_public,
+    )
+    from agentic_rag.providers.registry import get_embedding_provider
+
+    settings = get_settings()
+    out = Path(out_dir) if out_dir else Path(settings.mcp.data_dir)
+    if out.resolve() == settings.data_dir.resolve():
+        raise typer.BadParameter("--out must differ from the source data dir.")
+    rows = read_rows(settings.data_dir / "corpus" / "chunks.jsonl")
+    manifest = json.loads((settings.data_dir / "corpus" / "manifest.json").read_text("utf-8"))
+    public = select_public(rows)
+    embedder = get_embedding_provider(settings.embedding.provider, settings)
+    try:
+        n = asyncio.run(
+            build_public_index(
+                public, manifest, out, embedder, model=settings.embedding.model, force=force
+            )
+        )
+    except NonPublicContentError as exc:
+        typer.echo(f"Error: {exc}", err=True)
+        raise typer.Exit(1) from exc
+    typer.echo(f"Public index: {n} of {len(rows)} chunks (public only) -> {out}")
+
+
+@app.command("mcp-serve")
+def mcp_serve() -> None:
+    """Run the public policy MCP server over stdio (tools: search_public_policy,
+    get_policy_clause). Loads mcp.data_dir and refuses to start if it holds
+    anything non-public."""
+    from agentic_rag.mcp.server import main
+
+    main()
 
 
 @app.command()

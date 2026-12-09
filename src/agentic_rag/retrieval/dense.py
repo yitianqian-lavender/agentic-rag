@@ -72,6 +72,17 @@ class DenseIndex:
             level: np.flatnonzero(ranks <= rank).astype(np.int64)
             for level, rank in ACCESS_RANK.items()
         }
+        self._max_access_rank = int(ranks.max()) if len(ranks) else -1
+
+    @property
+    def chunk_ids(self) -> list[str]:
+        """Indexed chunk ids in row order."""
+        return [str(c) for c in self._id_map["chunk_id"].to_pylist()]
+
+    @property
+    def max_access_rank(self) -> int:
+        """Highest access rank among the indexed rows (-1 when empty)."""
+        return self._max_access_rank
 
     @classmethod
     def build(

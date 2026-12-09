@@ -22,13 +22,14 @@ it only routes on the channel state.
 from __future__ import annotations
 
 import time
-from collections.abc import Awaitable, Callable
-from typing import cast
+from collections.abc import Awaitable, Callable, Sequence
+from typing import Protocol, cast
 
 from langgraph.graph import END, START, StateGraph
 from langgraph.graph.state import CompiledStateGraph
 
 from agentic_rag.agent.claims import prune_claims
+from agentic_rag.agent.clause_refs import find_clause_refs
 from agentic_rag.agent.critic import critique_draft
 from agentic_rag.agent.gather import gather
 from agentic_rag.agent.planner import plan_query
@@ -38,19 +39,33 @@ from agentic_rag.agent.state import (
     AgentState,
     CriticVerdict,
     Critique,
+    Plan,
+    PlanKind,
     TraceEvent,
     initial_state,
 )
 from agentic_rag.agent.synthesizer import synthesize_draft
 from agentic_rag.agent.verifier import VERIFICATION_REFUSAL_TEXT, verify_draft
 from agentic_rag.config import Settings
+from agentic_rag.mcp.schemas import ClauseResult
 from agentic_rag.observability import set_usage_attributes, tracer
 from agentic_rag.pipeline.base import Answer, StageTiming
 from agentic_rag.pipeline.citations import resolve_citations
+from agentic_rag.pipeline.context import build_context
 from agentic_rag.pipeline.pipeline import SupportsRetrieve
-from agentic_rag.providers.base import LLMProvider
+from agentic_rag.providers.base import LLMProvider, Usage
 from agentic_rag.rerank.base import Reranker
-from agentic_rag.retrieval.base import RetrievalMode
+from agentic_rag.retrieval.base import RetrievalMode, ScoredChunk
+
+
+class SupportsClauseLookup(Protocol):
+    """Direct clause lookup (the MCP ``get_policy_clause`` tool, see
+    ``mcp/client.py``) plus the document names it accepts."""
+
+    document_names: Sequence[str]
+
+    async def get_clause(self, doc: str, clause: str) -> ClauseResult: ...
+
 
 NodeFn = Callable[[AgentState], Awaitable[dict[str, object]]]
 
@@ -125,9 +140,18 @@ class AgenticPipeline:
     """
 
     def __init__(
-        self, retriever: SupportsRetrieve, reranker: Reranker, llm: LLMProvider, settings: Settings
+        self,
+        retriever: SupportsRetrieve,
+        reranker: Reranker,
+        llm: LLMProvider,
+        settings: Settings,
+        *,
+        tools: SupportsClauseLookup | None = None,
     ) -> None:
         self.retriever = retriever
+        # With tools, a question naming "document + clause" is answered from
+        # the clauses fetched directly, not from what retrieval ranks first.
+        self.tools = tools
         self.reranker = reranker
         self.llm = llm
         self.settings = settings
@@ -148,8 +172,70 @@ class AgenticPipeline:
         """
         settings = self.settings
 
+        async def lookup_clauses(
+            question: str,
+        ) -> tuple[tuple[ScoredChunk, ...], dict[str, object]]:
+            """Fetch every clause the question names, or nothing.
+
+            All-or-nothing: if any reference is unattributed (e.g. a range)
+            or any lookup fails, no clause is pinned and the normal planner
+            and retrieval run, so a multi-clause question never gets a subset.
+            """
+            if self.tools is None:
+                return (), {}
+            refs = find_clause_refs(question, self.tools.document_names)
+            info: dict[str, object] = {
+                "refs": [[r.doc, r.clause] for r in refs.refs],
+                "clause_mentions": refs.clause_mentions,
+            }
+            if not refs.refs:
+                return (), {}
+            if not refs.complete:
+                info["outcome"] = "incomplete_reference"
+                return (), info
+            results = [await self.tools.get_clause(r.doc, r.clause) for r in refs.refs]
+            info["calls"] = [
+                {
+                    "tool": "get_policy_clause",
+                    "doc": r.doc,
+                    "clause": r.clause,
+                    "found": res.found,
+                    "error": res.error.code if res.error else None,
+                }
+                for r, res in zip(refs.refs, results, strict=True)
+            ]
+            if not all(res.found and res.record for res in results):
+                info["outcome"] = "not_found"
+                return (), info
+            from agentic_rag.mcp.client import record_to_chunk
+
+            pinned: list[ScoredChunk] = []
+            for res in results:
+                assert res.record is not None
+                if all(p.chunk.chunk_id != res.record.chunk_id for p in pinned):
+                    chunk = record_to_chunk(res.record)
+                    pinned.append(ScoredChunk(chunk=chunk, score=1.0, rank=len(pinned) + 1))
+            info["outcome"] = "pinned"
+            return tuple(pinned), info
+
         async def planner_node(state: AgentState) -> dict[str, object]:
             start = time.perf_counter()
+            pinned, lookup = await lookup_clauses(state["question"])
+            if pinned:
+                # Clause lookup replaces the LLM planner: one retrieval pass
+                # with the question itself fills the rest of the context.
+                plan = Plan(kind=PlanKind.DIRECT, sub_queries=(state["question"],))
+                event = TraceEvent(
+                    node="planner",
+                    seconds=time.perf_counter() - start,
+                    payload={
+                        "question": state["question"],
+                        "kind": plan.kind.value,
+                        "sub_queries": list(plan.sub_queries),
+                        "clause_lookup": lookup,
+                    },
+                )
+                return {"plan": plan, "pinned": pinned, "usage": Usage.zero(), "trace": (event,)}
             with tracer().start_as_current_span("agent.plan") as plan_span:
                 result = await plan_query(
                     self.llm,
@@ -175,6 +261,7 @@ class AgenticPipeline:
                     "fallback": result.fallback,
                     "prompt_id": result.prompt_id,
                     "raw": result.raw,
+                    **({"clause_lookup": lookup} if lookup else {}),
                 },
             )
             return {"plan": result.plan, "usage": result.usage, "trace": (event,)}
@@ -200,6 +287,17 @@ class AgenticPipeline:
                 gather_span.set_attribute("rag.chunks.count", len(result.context.chunks))
                 set_usage_attributes(gather_span, result.usage)
 
+            context = result.context
+            pinned = cast(tuple[ScoredChunk, ...], state.get("pinned", ()))
+            if pinned:
+                ids = {p.chunk.chunk_id for p in pinned}
+                rest = [c for c in context.chunks if c.chunk.chunk_id not in ids]
+                context = build_context(
+                    [*pinned, *rest],
+                    max_tokens=settings.synthesis.max_context_tokens,
+                    count_tokens=self.llm.count_tokens,
+                )
+
             elapsed = time.perf_counter() - start
             event = TraceEvent(
                 node="retrieve",
@@ -208,13 +306,14 @@ class AgenticPipeline:
                     "reranked_chunk_ids": {
                         r.query: [c.chunk.chunk_id for c in r.chunks] for r in result.sub_results
                     },
-                    "context_chunk_ids": [c.chunk.chunk_id for c in result.context.chunks],
-                    "context_tokens": result.context.token_count,
+                    "pinned_chunk_ids": [p.chunk.chunk_id for p in pinned],
+                    "context_chunk_ids": [c.chunk.chunk_id for c in context.chunks],
+                    "context_tokens": context.token_count,
                 },
             )
             return {
                 "sub_results": result.sub_results,
-                "context": result.context,
+                "context": context,
                 "usage": result.usage,
                 "trace": (event,),
             }

@@ -117,6 +117,23 @@ class AgentSettings(BaseModel):
     verifier_max_tokens: int = 2048
     verifier_model: str | None = None  # None = provider default model
     verifier_prompt_version: int | None = None
+    # "mcp": the agent reaches the corpus through the public policy MCP server
+    # (search_public_policy / get_policy_clause) and looks up clauses the
+    # question names directly. Only for the public role; see mcp/server.py.
+    tools: Literal["local", "mcp"] = "local"
+
+
+class McpSettings(BaseModel):
+    """Public policy MCP server (``agentic-rag mcp-serve``).
+
+    ``data_dir`` is a public-only corpus + index built by ``agentic-rag
+    index-public``; the server refuses to start on anything else. ``tier`` is
+    fixed to public: an internal service would be a separate server process
+    with its own data dir and tool names, never a parameter of these tools.
+    """
+
+    tier: Literal["public"] = "public"
+    data_dir: Path = Path("data/policy-public")
 
 
 class GuardrailsSettings(BaseModel):
@@ -243,6 +260,7 @@ class Settings(BaseSettings):
     observability: ObservabilitySettings = ObservabilitySettings()
     metrics: MetricsSettings = MetricsSettings()
     api: ApiSettings = ApiSettings()
+    mcp: McpSettings = McpSettings()
     data_dir: Path = Path("data")
 
     @classmethod
