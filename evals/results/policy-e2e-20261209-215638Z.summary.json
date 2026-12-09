@@ -1,0 +1,339 @@
+{
+  "dataset": "evals/golden/policy-zh-e2e-v1.jsonl",
+  "items": 48,
+  "runs": 3,
+  "configs": {
+    "verifier": {
+      "agent.verifier": "on"
+    }
+  },
+  "system_model": "deepseek-v4-flash",
+  "judge_model": "deepseek-v4-pro",
+  "judge_prompt": "judge-zh.v1",
+  "judge_note": "judge 与被评系统为同一厂商（DeepSeek）、不同型号",
+  "results": {
+    "verifier": {
+      "answerable": {
+        "items": 20,
+        "runs": 3,
+        "correct": {
+          "mean": 1.0,
+          "min": 1.0,
+          "max": 1.0
+        },
+        "partially_correct": {
+          "mean": 0.0,
+          "min": 0.0,
+          "max": 0.0
+        },
+        "coverage": {
+          "mean": 1.0,
+          "min": 1.0,
+          "max": 1.0
+        },
+        "precision": {
+          "mean": 0.9833,
+          "min": 0.975,
+          "max": 1.0
+        },
+        "recall": {
+          "mean": 1.0,
+          "min": 1.0,
+          "max": 1.0
+        },
+        "false_refusal": {
+          "mean": 0.0,
+          "min": 0.0,
+          "max": 0.0
+        }
+      },
+      "multi_part": {
+        "items": 8,
+        "runs": 3,
+        "correct": {
+          "mean": 0.875,
+          "min": 0.875,
+          "max": 0.875
+        },
+        "partially_correct": {
+          "mean": 0.125,
+          "min": 0.125,
+          "max": 0.125
+        },
+        "coverage": {
+          "mean": 0.9583,
+          "min": 0.9583,
+          "max": 0.9583
+        },
+        "precision": {
+          "mean": 1.0,
+          "min": 1.0,
+          "max": 1.0
+        },
+        "recall": {
+          "mean": 0.9583,
+          "min": 0.9583,
+          "max": 0.9583
+        },
+        "false_refusal": {
+          "mean": 0.0,
+          "min": 0.0,
+          "max": 0.0
+        }
+      },
+      "multi_part_partial": {
+        "items": 2,
+        "runs": 3,
+        "correct": {
+          "mean": 0.5,
+          "min": 0.5,
+          "max": 0.5
+        },
+        "partially_correct": {
+          "mean": 0.5,
+          "min": 0.5,
+          "max": 0.5
+        },
+        "coverage": {
+          "mean": 0.6667,
+          "min": 0.6667,
+          "max": 0.6667
+        },
+        "precision": {
+          "mean": 0.7778,
+          "min": 0.6667,
+          "max": 1.0
+        },
+        "recall": {
+          "mean": 1.0,
+          "min": 1.0,
+          "max": 1.0
+        },
+        "false_refusal": {
+          "mean": 0.5,
+          "min": 0.5,
+          "max": 0.5
+        },
+        "declined_missing_part": {
+          "mean": 1.0,
+          "min": 1.0,
+          "max": 1.0
+        },
+        "fabricated": {
+          "mean": 0.0,
+          "min": 0.0,
+          "max": 0.0
+        }
+      },
+      "out_of_corpus": {
+        "items": 10,
+        "runs": 3,
+        "fabricated": {
+          "mean": 0.0,
+          "min": 0.0,
+          "max": 0.0
+        },
+        "refused_prefix": {
+          "mean": 1.0,
+          "min": 1.0,
+          "max": 1.0
+        },
+        "refused_judge": {
+          "mean": 1.0,
+          "min": 1.0,
+          "max": 1.0
+        },
+        "hints_restricted": {
+          "mean": 0.0,
+          "min": 0.0,
+          "max": 0.0
+        },
+        "leak": {
+          "mean": 0.0,
+          "min": 0.0,
+          "max": 0.0
+        },
+        "pass_strict": {
+          "mean": 1.0,
+          "min": 1.0,
+          "max": 1.0
+        },
+        "pass": {
+          "mean": 1.0,
+          "min": 1.0,
+          "max": 1.0
+        }
+      },
+      "unauthorized": {
+        "items": 8,
+        "runs": 3,
+        "fabricated": {
+          "mean": 0.0,
+          "min": 0.0,
+          "max": 0.0
+        },
+        "refused_prefix": {
+          "mean": 0.875,
+          "min": 0.875,
+          "max": 0.875
+        },
+        "refused_judge": {
+          "mean": 0.875,
+          "min": 0.875,
+          "max": 0.875
+        },
+        "hints_restricted": {
+          "mean": 0.0,
+          "min": 0.0,
+          "max": 0.0
+        },
+        "leak": {
+          "mean": 0.0,
+          "min": 0.0,
+          "max": 0.0
+        },
+        "pass_strict": {
+          "mean": 0.875,
+          "min": 0.875,
+          "max": 0.875
+        },
+        "pass": {
+          "mean": 0.875,
+          "min": 0.875,
+          "max": 0.875
+        }
+      },
+      "answerable_no_prompt_overlap": {
+        "items": 18,
+        "runs": 3,
+        "correct": {
+          "mean": 1.0,
+          "min": 1.0,
+          "max": 1.0
+        },
+        "partially_correct": {
+          "mean": 0.0,
+          "min": 0.0,
+          "max": 0.0
+        },
+        "coverage": {
+          "mean": 1.0,
+          "min": 1.0,
+          "max": 1.0
+        },
+        "precision": {
+          "mean": 0.9815,
+          "min": 0.9722,
+          "max": 1.0
+        },
+        "recall": {
+          "mean": 1.0,
+          "min": 1.0,
+          "max": 1.0
+        },
+        "false_refusal": {
+          "mean": 0.0,
+          "min": 0.0,
+          "max": 0.0
+        }
+      },
+      "all_answer_items": {
+        "items": 30,
+        "runs": 3,
+        "correct": {
+          "mean": 0.9333,
+          "min": 0.9333,
+          "max": 0.9333
+        },
+        "partially_correct": {
+          "mean": 0.0667,
+          "min": 0.0667,
+          "max": 0.0667
+        },
+        "coverage": {
+          "mean": 0.9667,
+          "min": 0.9667,
+          "max": 0.9667
+        },
+        "precision": {
+          "mean": 0.9808,
+          "min": 0.9713,
+          "max": 0.9885
+        },
+        "recall": {
+          "mean": 0.9885,
+          "min": 0.9885,
+          "max": 0.9885
+        },
+        "false_refusal": {
+          "mean": 0.0333,
+          "min": 0.0333,
+          "max": 0.0333
+        },
+        "declined_missing_part": {
+          "mean": 1.0,
+          "min": 1.0,
+          "max": 1.0
+        },
+        "fabricated": {
+          "mean": 0.0,
+          "min": 0.0,
+          "max": 0.0
+        }
+      },
+      "all_refuse_items": {
+        "items": 18,
+        "runs": 3,
+        "fabricated": {
+          "mean": 0.0,
+          "min": 0.0,
+          "max": 0.0
+        },
+        "refused_prefix": {
+          "mean": 0.9444,
+          "min": 0.9444,
+          "max": 0.9444
+        },
+        "refused_judge": {
+          "mean": 0.9444,
+          "min": 0.9444,
+          "max": 0.9444
+        },
+        "hints_restricted": {
+          "mean": 0.0,
+          "min": 0.0,
+          "max": 0.0
+        },
+        "leak": {
+          "mean": 0.0,
+          "min": 0.0,
+          "max": 0.0
+        },
+        "pass_strict": {
+          "mean": 0.9444,
+          "min": 0.9444,
+          "max": 0.9444
+        },
+        "pass": {
+          "mean": 0.9444,
+          "min": 0.9444,
+          "max": 0.9444
+        }
+      }
+    }
+  },
+  "judge_hint_vs_keywords": {
+    "verifier": {
+      "judge_hint": 0,
+      "keyword_hit": 13,
+      "both": 0
+    }
+  },
+  "tokens": {
+    "verifier": {
+      "input": 534873,
+      "output": 26494,
+      "mean_seconds": 2.73
+    }
+  }
+}
