@@ -1,6 +1,5 @@
 """Tests for the end-to-end policy judge (src/agentic_rag/evals/judge_zh.py)."""
 
-
 from __future__ import annotations
 
 import hashlib
