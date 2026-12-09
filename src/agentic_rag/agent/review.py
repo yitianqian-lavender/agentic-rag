@@ -39,7 +39,9 @@ from agentic_rag.retrieval.base import ACCESS_RANK, ChunkRecord, ScoredChunk
 if TYPE_CHECKING:
     from langgraph.checkpoint.base import BaseCheckpointSaver
 
+    from agentic_rag.config import Settings
     from agentic_rag.guardrails.guarded import GuardedPipeline, GuardedResult
+    from agentic_rag.providers.base import LLMProvider
 
 ACTIONS = ("approve", "edit", "reject")
 STATUS_BY_ACTION = {"approve": "approved", "edit": "edited", "reject": "rejected"}
@@ -488,3 +490,30 @@ def export_feedback(store: ReviewStore, *, include_approved: bool = False) -> li
             }
         )
     return items
+
+
+class _PausedRunRetriever:
+    """Retriever for a pipeline that only resumes: everything before the
+    pause is read from the checkpoint, so retrieval must never run."""
+
+    async def retrieve(self, query: str, **_: Any) -> list[ScoredChunk]:
+        msg = "a resumed review run must not retrieve"
+        raise RuntimeError(msg)
+
+
+def resume_pipeline(
+    settings: Settings, checkpointer: BaseCheckpointSaver[str], llm: LLMProvider
+) -> GuardedPipeline:
+    """Guarded agentic pipeline for ``complete_review`` outside the asking
+    process (CLI): no index is loaded and no model is called on resume; the
+    LLM only names the provider in the audit record."""
+    from agentic_rag.agent.graph import AgenticPipeline
+    from agentic_rag.guardrails.guarded import GuardedPipeline, provider_model
+    from agentic_rag.rerank.base import NoopReranker
+
+    agent = AgenticPipeline(
+        _PausedRunRetriever(), NoopReranker(), llm, settings, checkpointer=checkpointer
+    )
+    return GuardedPipeline(
+        agent, settings, provider=llm.name, model=provider_model(llm.name, settings)
+    )

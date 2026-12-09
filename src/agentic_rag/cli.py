@@ -133,6 +133,11 @@ def ask(
         help="Access role: public|internal|confidential. Decided by whoever runs the "
         "command, never read from the question.",
     ),
+    handoff: bool = typer.Option(
+        False,
+        "--handoff",
+        help="With --agentic and agent.human_review=on: ask for a human reviewer.",
+    ),
 ) -> None:
     """Answer a question from the corpus with inline citations."""
     import json
@@ -157,6 +162,13 @@ def ask(
     if agentic and stream:
         raise typer.BadParameter("--agentic does not stream (the critic gates the final answer).")
     _check_role(role)
+    review_on = agentic and settings.agent.human_review == "on"
+    if handoff and not review_on:
+        raise typer.BadParameter("--handoff needs --agentic and agent.human_review=on.")
+    if review_on and (no_guardrails or not settings.guardrails.enabled):
+        raise typer.BadParameter(
+            "human review resumes through the guarded pipeline; guardrails must stay on."
+        )
 
     llm = get_llm_provider(provider or settings.provider, settings)
 
@@ -286,6 +298,14 @@ def ask(
         from agentic_rag.agent.state import trace_to_json
 
         async with AsyncExitStack() as stack:
+            checkpointer = None
+            if review_on:
+                from agentic_rag.agent.checkpoint import open_checkpointer
+                from agentic_rag.config import review_db_path
+
+                checkpointer = await stack.enter_async_context(
+                    open_checkpointer(review_db_path(settings))
+                )
             if settings.agent.tools == "mcp":
                 # The public MCP server holds public clauses only; other roles
                 # keep the in-process role-scoped retriever.
@@ -296,7 +316,9 @@ def ask(
                 from agentic_rag.mcp.client import PolicyMcpClient
 
                 tools = await stack.enter_async_context(PolicyMcpClient.connect())
-                agent_pipeline = AgenticPipeline(tools, reranker, llm, settings, tools=tools)
+                agent_pipeline = AgenticPipeline(
+                    tools, reranker, llm, settings, tools=tools, checkpointer=checkpointer
+                )
                 await _run_agent_pipeline(agent_pipeline, trace_to_json)
                 if not json_out:
                     for call in tools.calls:
@@ -312,7 +334,9 @@ def ask(
                             err=True,
                         )
             else:
-                agent_pipeline = AgenticPipeline(retriever, reranker, llm, settings)
+                agent_pipeline = AgenticPipeline(
+                    retriever, reranker, llm, settings, checkpointer=checkpointer
+                )
                 await _run_agent_pipeline(agent_pipeline, trace_to_json)
 
     async def _run_agent_pipeline(agent_pipeline: Any, trace_to_json: Any) -> None:
@@ -327,7 +351,7 @@ def ask(
                 provider=llm.name,
                 model=provider_model(llm.name, settings),
             )
-            result = await guarded.ask(question, mode=retrieval_mode)
+            result = await guarded.ask(question, mode=retrieval_mode, handoff=handoff)
             answer = result.answer
             agent_meta_obj = result.agent
             request_id = result.request_id
@@ -351,6 +375,22 @@ def ask(
                 "pruned_claim_ids": list(agent_meta_obj.pruned_claim_ids),
                 "verification_refusal": agent_meta_obj.verification_refusal,
             }
+        agent_meta["escalation"] = list(agent_meta_obj.escalation)
+        review_id = agent_meta_obj.pending_review
+        if review_id is not None:
+            from agentic_rag.agent.review import ReviewStore
+            from agentic_rag.config import review_db_path
+
+            ReviewStore(review_db_path(settings)).create(
+                review_id,
+                question=question,
+                asker_role=role,
+                reasons=agent_meta_obj.escalation,
+                mode=retrieval_mode.value,
+            )
+            agent_meta["review"] = {"status": "pending", "review_id": review_id}
+        if agent_meta_obj.handoff_declined:
+            agent_meta["handoff_declined"] = True
         if json_out:
             record = _record(answer, request_id=request_id, guardrails=guardrails_data)
             record["pipeline"] = "agentic"
@@ -368,6 +408,16 @@ def ask(
             typer.secho(msg, fg="yellow")
         else:
             typer.echo(answer.text)
+        if agent_meta_obj.handoff_declined:
+            from agentic_rag.agent.escalation import HANDOFF_DECLINED_TEXT
+
+            typer.secho(HANDOFF_DECLINED_TEXT, fg="yellow")
+        if review_id is not None:
+            typer.secho(
+                f"[review {review_id} | {', '.join(agent_meta_obj.escalation)}]",
+                fg="cyan",
+                err=True,
+            )
 
         if agent_meta_obj.caveat:
             typer.secho(
@@ -879,3 +929,248 @@ def stats(
         if claims:
             typer.echo()
             typer.echo(store.format_claims(claim_rows))
+
+
+# --- human review -------------------------------------------------------------------
+
+review_app = typer.Typer(
+    help="Human review of escalated answers (agent.human_review=on). The reviewer's "
+    "role is decided by whoever runs the command and must be at least the asker's role.",
+    no_args_is_help=True,
+)
+app.add_typer(review_app, name="review")
+
+_REVIEWER_ROLE = typer.Option(..., "--reviewer-role", help="public|internal|confidential.")
+_REVIEWER = typer.Option(..., "--reviewer", help="Reviewer name, recorded with the decision.")
+
+
+def _review_call(fn: Any) -> Any:
+    """Run an async review operation; map review errors to a clean exit."""
+    from agentic_rag.agent.review import ReviewError
+
+    try:
+        return asyncio.run(fn())
+    except ReviewError as e:
+        typer.secho(f"error: {e}", fg="red", err=True)
+        raise typer.Exit(1) from e
+
+
+def _review_service(stack: Any) -> Any:
+    """Open the checkpoint and the ticket store (inside ``stack``)."""
+
+    async def _open() -> Any:
+        from agentic_rag.agent.checkpoint import open_checkpointer
+        from agentic_rag.agent.review import ReviewService, ReviewStore
+        from agentic_rag.config import get_settings, review_db_path
+
+        settings = get_settings()
+        path = review_db_path(settings)
+        saver = await stack.enter_async_context(open_checkpointer(path))
+        return settings, ReviewService(ReviewStore(path), saver)
+
+    return _open()
+
+
+@review_app.command("list")
+def review_list(
+    reviewer_role: str = _REVIEWER_ROLE,
+    all_: bool = typer.Option(False, "--all", help="Include decided tickets."),
+    json_out: bool = typer.Option(False, "--json"),
+) -> None:
+    """List tickets this reviewer role may handle (pending only by default)."""
+    import json
+
+    from agentic_rag.agent.review import ReviewStore
+    from agentic_rag.config import get_settings, review_db_path
+
+    _check_role(reviewer_role)
+    from agentic_rag.agent.review import can_review
+
+    store = ReviewStore(review_db_path(get_settings()))
+    rows = [
+        r.summary()
+        for r in store.all(status=None if all_ else "pending")
+        if can_review(reviewer_role, r.asker_role)
+    ]
+    if json_out:
+        typer.echo(json.dumps(rows, ensure_ascii=False, indent=2))
+        return
+    if not rows:
+        typer.echo("no tickets")
+    for r in rows:
+        typer.echo(
+            f"{r['review_id']}  {r['status']:<8} {r['asker_role']:<12} "
+            f"{','.join(r['reasons']):<28} {r['question']}"
+        )
+
+
+@review_app.command("show")
+def review_show(
+    review_id: str = typer.Argument(...),
+    reviewer_role: str = _REVIEWER_ROLE,
+    json_out: bool = typer.Option(False, "--json"),
+) -> None:
+    """Question, draft, verification record and context of one ticket."""
+    import json
+    from contextlib import AsyncExitStack
+
+    _check_role(reviewer_role)
+
+    async def _run() -> dict[str, Any]:
+        async with AsyncExitStack() as stack:
+            _, service = await _review_service(stack)
+            detail: dict[str, Any] = await service.detail(review_id, reviewer_role)
+            return detail
+
+    d = _review_call(_run)
+    if json_out:
+        typer.echo(json.dumps(d, ensure_ascii=False, indent=2))
+        return
+    typer.echo(f"复核编号：{d['review_id']}（{d['status']}）")
+    typer.echo(f"提问者角色：{d['asker_role']}    转人工原因：{', '.join(d['reasons'])}")
+    typer.echo(f"问题：{d['question']}")
+    typer.echo(f"\n草稿（删句前）：\n{d['draft']}")
+    typer.echo(f"\n待发回答（删句后）{'（拒答）' if d['refusal'] else ''}：\n{d['answer']}")
+    if d["verification"]:
+        typer.echo("\n核验记录：")
+        for c in d["verification"]["claims"]:
+            if c["kind"] != "claim":
+                continue
+            err = f" {c['error_type']}" if c["error_type"] else ""
+            typer.echo(f"  #{c['id']} {c['verdict']}{err}：{c['text']}")
+        if not d["verification"]["coverage_complete"]:
+            typer.echo(f"  未覆盖：{d['verification']['coverage_missing']}")
+    typer.echo("\n上下文（提问者角色可见）：")
+    for c in d["context"]:
+        title = c["title"] or c["doc_id"]
+        typer.echo(f"  [{c['marker']}] 《{title}》{c['clause'] or ''}（{c['access_level']}）")
+        typer.echo(f"      {c['text']}")
+    if d["decision"]:
+        typer.echo(f"\n处理结果：{json.dumps(d['decision'], ensure_ascii=False)}")
+
+
+def _decide(
+    review_id: str,
+    *,
+    reviewer: str,
+    reviewer_role: str,
+    action: str,
+    answer: str | None,
+    reason: str,
+) -> None:
+    from contextlib import AsyncExitStack
+
+    from agentic_rag.agent.review import complete_review, resume_pipeline
+    from agentic_rag.providers.registry import get_llm_provider
+
+    _check_role(reviewer_role)
+
+    async def _run() -> tuple[dict[str, Any], Any]:
+        async with AsyncExitStack() as stack:
+            settings, service = await _review_service(stack)
+            llm = get_llm_provider(settings.provider, settings)
+            guarded = resume_pipeline(settings, service.checkpointer, llm)
+            return await complete_review(
+                service,
+                guarded,
+                review_id,
+                reviewer=reviewer,
+                reviewer_role=reviewer_role,
+                action=action,
+                answer=answer,
+                reason=reason,
+            )
+
+    decision, result = _review_call(_run)
+    for w in decision["warnings"]:
+        typer.secho(f"warning [{w['rule']}] {w['detail']}：{w['claim']}", fg="yellow", err=True)
+    status = {"approve": "approved", "edit": "edited", "reject": "rejected"}[action]
+    typer.echo(f"{review_id}: {status}")
+    typer.echo(result.answer.text)
+    typer.secho(f"[request {result.request_id}]", fg="bright_black", err=True)
+
+
+@review_app.command("approve")
+def review_approve(
+    review_id: str = typer.Argument(...),
+    reviewer: str = _REVIEWER,
+    reviewer_role: str = _REVIEWER_ROLE,
+    reason: str = typer.Option("", "--reason"),
+) -> None:
+    """Send the answer as it stands (after claim pruning)."""
+    _decide(
+        review_id,
+        reviewer=reviewer,
+        reviewer_role=reviewer_role,
+        action="approve",
+        answer=None,
+        reason=reason,
+    )
+
+
+@review_app.command("edit")
+def review_edit(
+    review_id: str = typer.Argument(...),
+    reviewer: str = _REVIEWER,
+    reviewer_role: str = _REVIEWER_ROLE,
+    reason: str = typer.Option(..., "--reason", help="Why the answer was changed."),
+    answer: str | None = typer.Option(None, "--answer", help="Revised answer text."),
+    answer_file: str | None = typer.Option(None, "--answer-file", help="Read it from a file."),
+) -> None:
+    """Send a revised answer. [n] must point into the context the asker saw;
+    claim-rule findings are shown as warnings and recorded, not blocking."""
+    from pathlib import Path
+
+    if (answer is None) == (answer_file is None):
+        raise typer.BadParameter("give exactly one of --answer / --answer-file.")
+    text = answer if answer is not None else Path(cast(str, answer_file)).read_text("utf-8")
+    _decide(
+        review_id,
+        reviewer=reviewer,
+        reviewer_role=reviewer_role,
+        action="edit",
+        answer=text,
+        reason=reason,
+    )
+
+
+@review_app.command("reject")
+def review_reject(
+    review_id: str = typer.Argument(...),
+    reviewer: str = _REVIEWER,
+    reviewer_role: str = _REVIEWER_ROLE,
+    reason: str = typer.Option(..., "--reason", help="Kept internal; the asker gets a fixed text."),
+) -> None:
+    """Refuse the question (refusal_reason human_rejected)."""
+    _decide(
+        review_id,
+        reviewer=reviewer,
+        reviewer_role=reviewer_role,
+        action="reject",
+        answer=None,
+        reason=reason,
+    )
+
+
+@review_app.command("export")
+def review_export(
+    out: str = typer.Option(..., "--out", help="JSONL file to write (eval-set format)."),
+    include_approved: bool = typer.Option(
+        False, "--include-approved", help="Also export answers approved unchanged."
+    ),
+) -> None:
+    """Export reviewed answers as eval-set candidates (source=human_review,
+    needs_check=true). Check them before adding any to the golden set."""
+    import json
+    from pathlib import Path
+
+    from agentic_rag.agent.review import ReviewStore, export_feedback
+    from agentic_rag.config import get_settings, review_db_path
+
+    items = export_feedback(
+        ReviewStore(review_db_path(get_settings())), include_approved=include_approved
+    )
+    path = Path(out)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text("".join(json.dumps(i, ensure_ascii=False) + "\n" for i in items), "utf-8")
+    typer.echo(f"wrote {len(items)} item(s) to {path}")
