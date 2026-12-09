@@ -43,7 +43,9 @@ def test_dataset_is_well_formed() -> None:
     items = _items()
     assert len({i["id"] for i in items}) == len(items)
     for item in items:
-        assert item["split"] in ("dev", "heldout"), item["id"]
+        assert item["split"] in ("dev", "heldout", "heldout-v2"), item["id"]
+        if item["split"] == "heldout-v2":
+            assert isinstance(item["qualifier_in_list"], bool), item["id"]
         assert item["label"] in ("error", "correct"), item["id"]
         if item["label"] == "error":
             assert item["error_type"] in ERROR_TYPES, item["id"]

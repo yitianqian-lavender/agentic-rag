@@ -267,7 +267,7 @@ async def _run(args: argparse.Namespace) -> Path:
 def main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument("--dataset", default="evals/adversarial/policy-claims-v1.jsonl")
-    parser.add_argument("--split", default=None, help="dev | heldout (default: all)")
+    parser.add_argument("--split", default=None, help="dev | heldout | heldout-v2 (default: all)")
     parser.add_argument("--runs", type=int, default=3)
     parser.add_argument("--systems", default="critic,verifier")
     parser.add_argument("--verifier-model", default=None)
