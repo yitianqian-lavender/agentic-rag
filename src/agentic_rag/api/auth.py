@@ -55,3 +55,43 @@ def bearer_auth(token_roles: Mapping[str, str]) -> Callable[..., Awaitable[str]]
         return role
 
     return verify_token
+
+
+def presented_token(authorization: str | None) -> str:
+    """The bearer token from an Authorization header already checked by
+    ``bearer_auth`` (used to tie a review ticket to the asker's token)."""
+    parts = (authorization or "").split()
+    return parts[1] if len(parts) == 2 else ""
+
+
+def reviewer_auth(
+    reviewers: Mapping[str, tuple[str, str]],
+) -> Callable[..., Awaitable[tuple[str, str]]]:
+    """Like ``bearer_auth`` for reviewer tokens; returns ``(name, role)``.
+
+    Reviewer and asker tokens are separate sets (``create_app`` refuses an
+    overlap), so an asker token cannot open the review endpoints.
+    """
+    entries = [(token.encode(), who) for token, who in reviewers.items()]
+
+    async def verify_reviewer(
+        authorization: Annotated[str | None, Header()] = None,
+    ) -> tuple[str, str]:
+        def unauthorized(detail: str) -> HTTPException:
+            return HTTPException(
+                status_code=401, detail=detail, headers={"WWW-Authenticate": "Bearer"}
+            )
+
+        parts = (authorization or "").split()
+        if len(parts) != 2 or parts[0].lower() != "bearer":
+            raise unauthorized("Missing or invalid authorization header")
+        presented = parts[1].encode()
+        found: tuple[str, str] | None = None
+        for token, who in entries:
+            if compare_digest(presented, token):
+                found = who
+        if found is None:
+            raise unauthorized("Invalid reviewer token")
+        return found
+
+    return verify_reviewer

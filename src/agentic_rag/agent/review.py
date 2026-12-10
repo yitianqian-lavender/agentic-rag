@@ -502,7 +502,11 @@ class _PausedRunRetriever:
 
 
 def resume_pipeline(
-    settings: Settings, checkpointer: BaseCheckpointSaver[str], llm: LLMProvider
+    settings: Settings,
+    checkpointer: BaseCheckpointSaver[str],
+    llm: LLMProvider,
+    *,
+    source: str = "cli",
 ) -> GuardedPipeline:
     """Guarded agentic pipeline for ``complete_review`` outside the asking
     process (CLI): no index is loaded and no model is called on resume; the
@@ -515,5 +519,5 @@ def resume_pipeline(
         _PausedRunRetriever(), NoopReranker(), llm, settings, checkpointer=checkpointer
     )
     return GuardedPipeline(
-        agent, settings, provider=llm.name, model=provider_model(llm.name, settings)
+        agent, settings, provider=llm.name, model=provider_model(llm.name, settings), source=source
     )

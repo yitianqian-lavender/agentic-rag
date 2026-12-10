@@ -8,18 +8,28 @@ working.
 
 import json
 import logging
-from contextlib import asynccontextmanager
+from contextlib import AsyncExitStack, asynccontextmanager
 from typing import Annotated, Any, cast
 
-from fastapi import Depends, FastAPI, HTTPException, Query, Request
+from fastapi import Depends, FastAPI, Header, HTTPException, Query, Request
 from fastapi.responses import StreamingResponse
 from slowapi import Limiter
 from slowapi.errors import RateLimitExceeded
 from slowapi.util import get_remote_address
 
 import agentic_rag
+from agentic_rag.agent.checkpoint import open_checkpointer
+from agentic_rag.agent.escalation import HANDOFF_DECLINED_TEXT
 from agentic_rag.agent.graph import AgenticPipeline
-from agentic_rag.api.auth import bearer_auth
+from agentic_rag.agent.review import (
+    ReviewError,
+    ReviewService,
+    ReviewStore,
+    complete_review,
+    resume_pipeline,
+    token_sha256,
+)
+from agentic_rag.api.auth import bearer_auth, presented_token, reviewer_auth
 from agentic_rag.api.errors import (
     general_exception_handler,
     http_exception_handler,
@@ -33,13 +43,14 @@ from agentic_rag.api.schemas import (
     GuardrailScanOut,
     GuardrailsOut,
     HealthResponse,
+    ReviewDecisionRequest,
     SearchResult,
     StageRow,
     StatsResponse,
     StatsRow,
     UsageOut,
 )
-from agentic_rag.config import Settings, get_settings
+from agentic_rag.config import Settings, get_settings, review_db_path
 from agentic_rag.guardrails.guarded import (
     GuardedPipeline,
     GuardedResult,
@@ -88,6 +99,10 @@ def create_app(
         raise RuntimeError(str(e)) from e
     if not token_roles:
         raise RuntimeError("AGENTIC_RAG_API__TOKEN (or API__ROLE_TOKENS) must be set")
+    reviewers = {t: (r.name, r.role) for t, r in settings.api.reviewer_tokens.items()}
+    if set(reviewers) & set(token_roles):
+        raise RuntimeError("a token cannot be both an asker token and a reviewer token")
+    review_on = settings.agent.human_review == "on"
 
     # Shared retriever (loaded once)
     _retriever: SupportsAccessRetrieve | None = retriever
@@ -117,9 +132,15 @@ def create_app(
 
         app.state.retriever = _retriever
 
-        yield
-
-        # Shutdown: nothing to do
+        async with AsyncExitStack() as stack:
+            app.state.review = None
+            if review_on:
+                # One checkpointer for the app: paused runs are resumed by a
+                # later request (the reviewer's), possibly after a restart.
+                path = review_db_path(settings)
+                saver = await stack.enter_async_context(open_checkpointer(path))
+                app.state.review = ReviewService(ReviewStore(path), saver)
+            yield
 
     app = FastAPI(title="agentic-rag", lifespan=lifespan)
 
@@ -146,6 +167,16 @@ def create_app(
 
     # The dependency returns the caller's role, derived from the token only.
     require_auth = bearer_auth(token_roles)
+    require_reviewer = reviewer_auth(reviewers)
+
+    def review_service(request: Request) -> ReviewService:
+        service: ReviewService | None = getattr(request.app.state, "review", None)
+        if service is None:
+            raise HTTPException(status_code=404, detail="Human review is disabled")
+        return service
+
+    def review_http_error(e: ReviewError) -> HTTPException:
+        return HTTPException(status_code=e.status, detail=str(e))
 
     # Routes. Handlers stay thin: validate, build library objects, delegate.
     # slowapi requires the decorated handler to accept a `request` parameter.
@@ -168,6 +199,7 @@ def create_app(
         request: Request,
         body: AskRequest,
         role: Annotated[str, Depends(require_auth)],
+        authorization: Annotated[str | None, Header()] = None,
     ) -> AskResponse | StreamingResponse:
         """Answer a question from the corpus.
 
@@ -188,6 +220,12 @@ def create_app(
                 detail=(
                     "Agentic pipeline does not support streaming (critic gates the final answer)"
                 ),
+            )
+
+        if body.handoff and not (review_on and body.pipeline == "agentic"):
+            raise HTTPException(
+                status_code=422,
+                detail="handoff needs pipeline=agentic and agent.human_review=on",
             )
 
         # Resolve provider
@@ -218,8 +256,15 @@ def create_app(
         # to the token's role, whatever the question says.
         scoped = RoleScopedRetriever(_retriever, role)
         pipeline: RAGPipeline | AgenticPipeline
+        service: ReviewService | None = getattr(request.app.state, "review", None)
         if body.pipeline == "agentic":
-            pipeline = AgenticPipeline(scoped, reranker, llm, settings)
+            pipeline = AgenticPipeline(
+                scoped,
+                reranker,
+                llm,
+                settings,
+                checkpointer=service.checkpointer if service is not None else None,
+            )
         else:
             pipeline = RAGPipeline(scoped, reranker, llm, settings)
 
@@ -240,10 +285,104 @@ def create_app(
             )
 
         try:
-            result = await guarded.ask(body.question, mode=mode)
+            result = await guarded.ask(body.question, mode=mode, handoff=body.handoff)
         except ProviderError as e:
             raise HTTPException(status_code=502, detail=f"Provider error: {e}") from e
-        return _guarded_result_to_response(result, body, llm.name, reranker.name)
+        response = _guarded_result_to_response(result, body, llm.name, reranker.name)
+        pending = result.agent.pending_review if result.agent is not None else None
+        if pending is not None and service is not None and result.agent is not None:
+            # The ticket is tied to the asker's role and token (hashed): only
+            # the same token can read the reviewed answer.
+            service.store.create(
+                pending,
+                question=body.question,
+                asker_role=role,
+                reasons=result.agent.escalation,
+                mode=mode.value,
+                asker_token_sha256=token_sha256(presented_token(authorization)),
+            )
+            response.status = "pending_review"
+            response.review_id = pending
+        return response
+
+    @app.get("/answers/{review_id}", tags=["chat"])
+    @limiter.limit(settings.api.rate_limit)
+    async def answer_after_review(
+        request: Request,
+        review_id: str,
+        role: Annotated[str, Depends(require_auth)],
+        service: Annotated[ReviewService, Depends(review_service)],
+        authorization: Annotated[str | None, Header()] = None,
+    ) -> dict[str, Any]:
+        """Status of a held answer; once decided, the answer the asker gets.
+        Only the token that asked can read it (others get 404)."""
+        try:
+            return service.for_asker(review_id, token_sha256(presented_token(authorization)))
+        except ReviewError as e:
+            raise review_http_error(e) from e
+
+    @app.get("/reviews", tags=["review"])
+    @limiter.limit(settings.api.rate_limit)
+    async def list_reviews(
+        request: Request,
+        reviewer: Annotated[tuple[str, str], Depends(require_reviewer)],
+        service: Annotated[ReviewService, Depends(review_service)],
+        status: Annotated[str, Query(pattern="^(pending|all)$")] = "pending",
+    ) -> list[dict[str, Any]]:
+        """Tickets whose asker role is at most the reviewer's role."""
+        rows = service.list(reviewer[1], status=None if status == "all" else status)
+        return [r.summary() for r in rows]
+
+    @app.get("/reviews/{review_id}", tags=["review"])
+    @limiter.limit(settings.api.rate_limit)
+    async def review_detail(
+        request: Request,
+        review_id: str,
+        reviewer: Annotated[tuple[str, str], Depends(require_reviewer)],
+        service: Annotated[ReviewService, Depends(review_service)],
+    ) -> dict[str, Any]:
+        """Question, drafts, verification record and context (asker-visible only)."""
+        try:
+            return await service.detail(review_id, reviewer[1])
+        except ReviewError as e:
+            raise review_http_error(e) from e
+
+    @app.post("/reviews/{review_id}/decision", tags=["review"])
+    @limiter.limit(settings.api.rate_limit)
+    async def review_decision(
+        request: Request,
+        review_id: str,
+        body: ReviewDecisionRequest,
+        reviewer: Annotated[tuple[str, str], Depends(require_reviewer)],
+        service: Annotated[ReviewService, Depends(review_service)],
+    ) -> dict[str, Any]:
+        """approve / edit (answer + reason) / reject (reason). Claim-rule
+        findings on an edit come back as warnings; they do not block."""
+        name, reviewer_role = reviewer
+        llm = get_llm_provider(settings.provider, settings)
+        guarded_resume = resume_pipeline(settings, service.checkpointer, llm, source="api")
+        try:
+            decision, result = await complete_review(
+                service,
+                guarded_resume,
+                review_id,
+                reviewer=name,
+                reviewer_role=reviewer_role,
+                action=body.action,
+                answer=body.answer,
+                reason=body.reason,
+            )
+        except ReviewError as e:
+            raise review_http_error(e) from e
+        return {
+            "review_id": review_id,
+            "status": {"approve": "approved", "edit": "edited", "reject": "rejected"}[body.action],
+            "warnings": decision["warnings"],
+            "answer": result.answer.text,
+            "refusal": result.answer.refusal,
+            "refusal_reason": result.answer.refusal_reason,
+            "request_id": result.request_id,
+        }
 
     @app.get("/search", tags=["search"])
     @limiter.limit(settings.api.rate_limit)
@@ -392,7 +531,11 @@ def _guarded_result_to_response(
             "sub_queries": list(result.agent.plan.sub_queries),
             "revisions": result.agent.revisions,
             "caveat": result.agent.caveat,
+            "escalation": list(result.agent.escalation),
         }
+        if result.agent.handoff_declined:
+            agent_dict["handoff_declined"] = True
+            agent_dict["handoff_message"] = HANDOFF_DECLINED_TEXT
 
     return AskResponse(
         question=body.question,

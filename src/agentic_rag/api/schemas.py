@@ -22,6 +22,9 @@ class AskRequest(BaseModel):
     rerank: Literal["none", "llm", "cross-encoder"] | None = None
     pipeline: Literal["vanilla", "agentic"] = "vanilla"
     stream: bool = False
+    # Ask for a human reviewer (agentic pipeline, agent.human_review=on). A
+    # plain refusal is not handed off: the reviewer would see the same context.
+    handoff: bool = False
 
 
 class CitationOut(BaseModel):
@@ -76,6 +79,21 @@ class AskResponse(BaseModel):
     request_id: str
     guardrails: GuardrailsOut
     agent: dict[str, object] | None = None
+    # "pending_review": the answer is held for a reviewer; poll
+    # GET /answers/{review_id} with the same token. No draft is returned.
+    status: Literal["answered", "pending_review"] = "answered"
+    review_id: str | None = None
+
+
+class ReviewDecisionRequest(BaseModel):
+    """POST /reviews/{review_id}/decision. The reviewer's name and role come
+    from the reviewer token, never from the body."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    action: Literal["approve", "edit", "reject"]
+    answer: str | None = Field(None, max_length=8000)
+    reason: str = Field("", max_length=2000)
 
 
 class SearchResult(BaseModel):
