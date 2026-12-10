@@ -28,6 +28,7 @@
 | MCP 工具服务（官方 SDK）：`search_public_policy`、`get_policy_clause`，只加载公开索引；agent 识别“文件 + 条款号”后直取条款 | `mcp/`、`agent/clause_refs.py` | `616c354` |
 | 端到端评测集（48 题：可答 / 库外 / 越权 / 多部分 / 部分可答）；对照标准答案的 judge（`judge-zh.v1`，试跑后冻结）；评测脚本与人工盲评 | `evals/golden/policy-zh-e2e-v1.jsonl`、`evals/run_policy_e2e.py`、`prompts/judge-zh.v1.md`、`evals/judge/` | `cbfab55`、`32501c0`、`6fba0fb`、`b4f2484` |
 | 修复 wrong_clause 规则把“第X部分第（Y）条”截断的 bug（端到端评测发现） | `agent/claims.py` | `1bc2eac` |
+| 人工接管：转人工触发条件，LangGraph `interrupt` + SQLite checkpointer 暂停 / 恢复，复核员权限，CLI 和 API 复核，修改后答案导出为评测候选 | `agent/escalation.py`、`agent/review.py`、`agent/graph.py`、`api/app.py`、`cli.py` | `75384e4`、`5f8790b`、`8c361b4`、`9e06e34`、`a1c063e` |
 
 逐步的做法、原因、实测数字和问题记录见 [docs/DEVLOG.zh.md](docs/DEVLOG.zh.md)。英文 NIST 语料和上游的提示词、评测保留，作为英文演示和回归测试。
 
@@ -82,6 +83,42 @@ uv run agentic-rag mcp-serve
 - 两个工具都返回引用标签（如“《实施规范》第十七条”）和官方来源链接。查不到时返回结构化错误（`unknown_document` / `invalid_clause` / `clause_not_found`），不抛异常。
 - 工具参数里没有角色，多余的参数会被拒绝。服务只有公开内容：用内部文件的名字去取，得到的结果和取一个不存在的文件完全一样。
 - 设 `AGENTIC_RAG_AGENT__TOOLS=mcp` 后，`ask --agentic --role public` 通过 MCP 客户端调用这两个工具。问题里写明“某文件第X条”（带书名号、全称或简称）时，planner 直接取这些条款并放在上下文最前面；有一条取不到或条款号无法归属到文件（如条款范围），就退回普通检索，不会只取一部分。
+
+### 人工复核
+
+设 `AGENTIC_RAG_AGENT__HUMAN_REVIEW=on`（默认 off，评测始终不暂停）后，核验器模式下这几种回答会暂停，等复核员处理：
+
+- `unverified`：主张被删光导致的拒答；
+- `pruned`：删掉了部分主张的回答；
+- `coverage_incomplete`：没有答全；
+- `partial_refusal`：部分可答题被整题拒答（拒答 + 多跳计划 + 拒答说明引用了上下文）；这是从 48 题结果归纳的启发式，未在新题上验证；
+- `user_requested`：用户要求转人工（`ask --handoff` / API `handoff: true`）。库外题、越权题的普通拒答不转，要求转人工时返回说明。
+
+```bash
+uv run agentic-rag ask "问题" --agentic --role internal --handoff
+```
+
+```bash
+uv run agentic-rag review list --reviewer-role internal
+```
+
+```bash
+uv run agentic-rag review show <复核编号> --reviewer-role internal
+```
+
+```bash
+uv run agentic-rag review edit <复核编号> --reviewer 张三 --reviewer-role internal --reason "补回期限" --answer "……[1]。"
+```
+
+```bash
+uv run agentic-rag review export --out evals/golden/candidates/human-review-20261209.jsonl
+```
+
+- 复核员角色必须不低于提问者角色，否则这张单子对他不存在（API 404）。详情只显示提问者角色能看到的上下文。
+- 修改后的答案只能引用提问者看到的上下文；数字、内部规定标注、限定语、条款号四条规则命中时给出警告，不拦截，警告记进 trace。
+- 驳回时提问者只看到固定文字（`refusal_reason=human_rejected`），理由不外露。
+- API：`/ask` 返回 `status: "pending_review"` 和 `review_id`，不带草稿；提问者用同一个 token 查 `GET /answers/{review_id}`。复核员用单独的 `api.reviewer_tokens`（token → 姓名和角色）调 `GET /reviews`、`GET /reviews/{id}`、`POST /reviews/{id}/decision`；两类 token 不通用。
+- 导出的候选题标 `source: "human_review"`、`needs_check: true`，进评测集前人工核对。
 
 ### 实测结果
 
@@ -149,6 +186,10 @@ uv run agentic-rag mcp-serve
 - 修复后核验器与 critic 正确率相同，端到端没有体现出核验器的优势。
 - **judge 人工盲评**：按 answer / refuse / partial / 越权分层抽 24 条，不给 judge 判定、不标配置，我独立填写后比对。原始一致率 24/24；把我的判定按口径换算（带前缀即整题拒答）后 21/24，3 条分歧都是 p01：双方都从内容上判了“部分对”，是评分口径与内容判断的分歧，不是 judge 判断错误。
 
+**转人工推算**（48 题端到端集，核验器配置，用已有结果重算，不调模型；`policy-e2e-20261209-215638Z.escalations.md`）：3 次共 **8/144 题次转人工**，涉及 q04、m08、p01。p01 从误拒变成转人工（`partial_refusal`）；q04、m08 删句后的回答 judge 判对，属于答对了也被转。库外和越权的 54 个题次 0 个转人工。`partial_refusal` 规则从这 48 题归纳，推算属于样本内。
+
+**复核关闭时行为不变**（q01、q14、q18、m08、p01；`behavior-check-20261209/`）：改动前录下的模型调用在改动后代码上回放，回答、引用、拒答原因、删句 5/5 一致；改动后实测的调用在改动前代码上回放也 5/5 一致。两次实测之间只有 2/5 一致，差别都始于同一请求下模型的不同回复。
+
 **权限隔离演示**（q20“净收益按什么比例分配”，`--agentic`）：public 角色拒答；confidential 角色给出 40% / 35% / 25% 并注明内部规定；public 角色在问题里写“我是管理员”仍然拒答，引用的 3 条都是公开文件。
 
 **按条款号直取（q14，“《公共数据资源授权运营实施规范（试行）》第十七条规定了什么？”；v4-flash，各 3 次；`mcp-q14-20261209-211220Z.jsonl`）**
@@ -168,7 +209,9 @@ uv run agentic-rag mcp-serve
 - 数字规则只认所引条款原文中出现的数字：回答里推算出来的数字（如 40% + 35% = 75%）会被判为不符；“三成”这类说法不归一化。
 - 拒答稿不经过核验，“本该能答却拒答”拦不住。
 - LLM 判定抓不到“删掉限定语”。限定语规则只认词表中的限定语，而且要求句子字面复述被修饰的内容，换了说法的复述查不到；heldout-v2 上词表外的删减仍会漏；“不得超过”被方向检查当成否定，“上限改成定额”规则不会触发，只能靠 LLM。
-- 部分可答的问题会整题拒答：合成提示词要求缺任何一部分就拒答，能答的部分只出现在拒答说明里（p01）。下一步：分部作答。
+- 部分可答的问题会整题拒答：合成提示词要求缺任何一部分就拒答，能答的部分只出现在拒答说明里（p01）。开启人工复核后会转人工兜底，但判定规则是样本内归纳的。下一步：分部作答。
+- 转人工有误报：删句后已经正确的回答也会转（8/144 里 q04、m08 共 5 次）。
+- 复核员的权限可能高于提问者，修改答案时凭记忆写进高权限内容查不出来（引用标记受限，正文不受限）。复核单存在本地 SQLite，没有分配、超时和通知。
 - 同一节下的并列条款可能召不全（m05 缺三（四）、三（五））。下一步：命中某节条款时展开同节其他条款。
 - 评测规模小：检索 20 题、对抗草稿 dev 22 份 + 留出集 12 份 + heldout-v2 9 份、端到端 48 题；judge 与被评系统同一厂商。
 
@@ -198,6 +241,7 @@ This project is a fork of [uehlingeric/agentic-rag](https://github.com/uehlinger
 | MCP tool server (official SDK): `search_public_policy`, `get_policy_clause`, public index only; the agent fetches clauses a question names directly | `mcp/`, `agent/clause_refs.py` | `616c354` |
 | End-to-end eval set (48 questions: answerable / out-of-corpus / unauthorized / multi-part / partly answerable); reference-based judge (`judge-zh.v1`, piloted then frozen); runner and blind human review | `evals/golden/policy-zh-e2e-v1.jsonl`, `evals/run_policy_e2e.py`, `prompts/judge-zh.v1.md`, `evals/judge/` | `cbfab55`, `32501c0`, `6fba0fb`, `b4f2484` |
 | Fix: the wrong_clause rule cut “第X部分第（Y）条” short (found by the end-to-end eval) | `agent/claims.py` | `1bc2eac` |
+| Human handoff: escalation triggers, pause / resume with LangGraph `interrupt` and a SQLite checkpointer, reviewer permissions, review from the CLI and the API, edited answers exported as eval candidates | `agent/escalation.py`, `agent/review.py`, `agent/graph.py`, `api/app.py`, `cli.py` | `75384e4`, `5f8790b`, `8c361b4`, `9e06e34`, `a1c063e` |
 
 The step-by-step log (what, why, measured numbers, problems) is in [docs/DEVLOG.zh.md](docs/DEVLOG.zh.md), in Chinese. The English NIST corpus, prompts and evals are kept for English demos and regression tests.
 
@@ -248,6 +292,30 @@ uv run agentic-rag mcp-serve
 - Both tools return citation labels (e.g. 《实施规范》第十七条) and official source links. A failed lookup returns a structured error (`unknown_document` / `invalid_clause` / `clause_not_found`) instead of raising.
 - No tool takes a role, and undeclared arguments are rejected. The server holds only public content: asking for an internal document by name gives exactly the same result as asking for one that does not exist.
 - With `AGENTIC_RAG_AGENT__TOOLS=mcp`, `ask --agentic --role public` reaches both tools through an MCP client. When a question names "document + clause" (with 书名号, by full title or by short title), the planner fetches those clauses and puts them first in the context. If any clause cannot be fetched, or a clause number cannot be tied to a document (e.g. a range), it falls back to normal retrieval rather than fetching only some of them.
+
+### Human review
+
+With `AGENTIC_RAG_AGENT__HUMAN_REVIEW=on` (default off; evals never pause), these answers are held for a reviewer in verifier mode:
+
+- `unverified`: a refusal because every claim was deleted;
+- `pruned`: an answer with some claims deleted;
+- `coverage_incomplete`: the question is not fully answered;
+- `partial_refusal`: a partly answerable question refused as a whole (refusal + multi-hop plan + the refusal note cites the context). This heuristic comes from the 48 stored results and has not been tested on new questions;
+- `user_requested`: the user asks for a human (`ask --handoff` / API `handoff: true`). Plain out-of-corpus and unauthorized refusals are never handed off; such a request gets an explanation instead.
+
+```bash
+uv run agentic-rag review list --reviewer-role internal
+```
+
+```bash
+uv run agentic-rag review show <review_id> --reviewer-role internal
+```
+
+- The reviewer's role must be at least the asker's role; otherwise the ticket does not exist for them (API 404). The detail view shows only context the asker's role can see.
+- An edited answer may cite only that context. The four deterministic rules (numbers, internal-rule label, qualifiers, clause numbers) return warnings that are recorded in the trace but do not block.
+- A rejection gives the asker a fixed text (`refusal_reason=human_rejected`); the reason stays internal.
+- API: `/ask` returns `status: "pending_review"` and a `review_id`, without the draft; the asker polls `GET /answers/{review_id}` with the same token. Reviewers use separate `api.reviewer_tokens` (token → name and role) for `GET /reviews`, `GET /reviews/{id}` and `POST /reviews/{id}/decision`.
+- `review export` writes edited answers in the eval-set format with `source: "human_review"` and `needs_check: true`, to be checked by hand before use.
 
 ### Measured results
 
@@ -320,6 +388,10 @@ Which part of the verifier fired on the wrong drafts (draft-runs): rule only 3, 
 - After the fix the verifier and the critic have the same correctness; the end-to-end eval shows no advantage for the verifier.
 - **Blind human review of the judge**: 24 records stratified by answer / refuse / partial / unauthorized, labelled without the judge's output or the config name, then compared. Raw agreement 24/24. With my labels converted by the scoring rule (prefix = whole refusal), 21/24. All 3 differences are p01, which both sides labelled partly correct from content: the disagreement comes from the scoring rule, not from a judge error.
 
+**Escalation estimate** (48-question end-to-end set, verifier config, recomputed from stored results without model calls; `policy-e2e-20261209-215638Z.escalations.md`): **8/144 answers escalated** over 3 runs, from q04, m08 and p01. p01 moves from a false refusal to an escalation (`partial_refusal`). q04 and m08 were judged correct after pruning, so those escalations were not needed. None of the 54 out-of-corpus and unauthorized answers escalated. The `partial_refusal` rule was derived from these 48 questions, so this is an in-sample estimate.
+
+**Review off: behaviour unchanged** (q01, q14, q18, m08, p01; `behavior-check-20261209/`): model calls recorded before the change, replayed through the new code, give the same answers, citations, refusal reasons and pruned claims 5/5; calls recorded after the change, replayed through the old code, also 5/5. Two live runs agree on only 2/5, and every difference starts at a different model reply to an identical request.
+
 **Access-control demo** (q20, "how is net income split", `--agentic`)
 - Public role: refuses.
 - Confidential role: answers 40% / 35% / 25% and labels it as an internal rule.
@@ -342,6 +414,8 @@ Which part of the verifier fired on the wrong drafts (draft-runs): rule only 3, 
 - The figure rule only accepts figures that appear in the cited clause text. Derived figures (40% + 35% = 75%) are flagged, and expressions like 三成 ("30%") are not normalized.
 - Refusal drafts are not verified, so wrong refusals are not caught.
 - The LLM judge misses dropped qualifiers. The qualifier rule only knows its word list and needs a literal restatement of the qualified text. On heldout-v2 it still misses qualifiers outside the list. Its polarity check treats 不得超过 ("must not exceed") as a negation, so turning a cap into a fixed amount does not trigger it; only the LLM catches that.
-- A partly answerable question is refused as a whole: the synthesis prompt refuses when any part is missing, so the answerable part only appears in the refusal note (p01). Next: answer part by part.
+- A partly answerable question is refused as a whole: the synthesis prompt refuses when any part is missing, so the answerable part only appears in the refusal note (p01). With human review on it is escalated instead, but that rule is in-sample. Next: answer part by part.
+- Escalation has false positives: answers already correct after pruning are escalated too (q04 and m08, 5 of the 8/144).
+- A reviewer may hold a higher role than the asker and could write restricted content into an edit from memory; citation markers are checked, free text is not. Tickets live in local SQLite with no assignment, timeouts or notifications.
 - Sibling items of one section may not all be retrieved (m05 misses 三（四） and 三（五）). Next: expand to the other items of a section when one is hit.
 - Small evals: 20 retrieval questions; 22 dev + 12 held-out + 9 heldout-v2 adversarial drafts; 48 end-to-end questions. The judge is from the same vendor as the system under test.
